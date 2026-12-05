@@ -1,1 +1,6 @@
-{ "variants": { "": { "model": "maniac:block/exit_gate" } } }
+{
+  "variants": {
+    "axis=z": { "model": "maniac:block/exit_gate" },
+    "axis=x": { "model": "maniac:block/exit_gate", "y": 90 }
+  }
+}

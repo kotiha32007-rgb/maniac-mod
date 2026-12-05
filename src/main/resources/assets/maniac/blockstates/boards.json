@@ -1,1 +1,6 @@
-{ "variants": { "": { "model": "maniac:block/boards" } } }
+{
+  "variants": {
+    "axis=z": { "model": "maniac:block/boards" },
+    "axis=x": { "model": "maniac:block/boards", "y": 90 }
+  }
+}

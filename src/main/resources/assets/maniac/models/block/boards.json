@@ -1,1 +1,21 @@
-{ "parent": "minecraft:block/cube_all", "textures": { "all": "maniac:block/boards" } }
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "all": "maniac:block/boards",
+    "particle": "maniac:block/boards"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 6.5],
+      "to": [16, 16, 9.5],
+      "faces": {
+        "north": { "uv": [0, 0, 16, 16], "texture": "#all" },
+        "south": { "uv": [0, 0, 16, 16], "texture": "#all" },
+        "east":  { "uv": [0, 0, 3, 16],  "texture": "#all" },
+        "west":  { "uv": [13, 0, 16, 16], "texture": "#all" },
+        "up":    { "uv": [0, 0, 16, 3],  "texture": "#all" },
+        "down":  { "uv": [0, 13, 16, 16], "texture": "#all" }
+      }
+    }
+  ]
+}

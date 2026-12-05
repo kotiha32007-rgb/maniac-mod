@@ -12,13 +12,13 @@ import net.minecraft.util.Identifier;
 public class ModBlocks {
     // Блоки не ламаються руками (strength -1), тільки через логіку мода
     public static final Block GENERATOR = register("generator",
-            new GeneratorBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.METAL)));
+            new GeneratorBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.METAL).nonOpaque()));
 
     public static final Block BOARDS = register("boards",
-            new Block(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.WOOD)));
+            new BoardsBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.WOOD).nonOpaque()));
 
     public static final Block EXIT_GATE = register("exit_gate",
-            new ExitGateBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.METAL)));
+            new ExitGateBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.METAL).nonOpaque()));
 
     private static Block register(String name, Block block) {
         Identifier id = Identifier.of(ManiacMod.MOD_ID, name);
