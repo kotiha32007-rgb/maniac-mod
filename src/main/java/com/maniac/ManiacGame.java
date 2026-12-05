@@ -2,7 +2,10 @@ package com.maniac;
 
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.damage.DamageTypes;
@@ -15,14 +18,17 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.GameRules;
 
 import java.util.*;
 
-/** Уся логіка раунду: ролі, удари, стаміна, перелом, генератори, втеча, перемога. */
+/** Уся логіка раунду: ролі, удари, стаміна, перелом, лежання, гаки, генератори, втеча, перемога. */
 public final class ManiacGame {
     private static final Random RANDOM = new Random();
 
@@ -31,15 +37,23 @@ public final class ManiacGame {
     private static final int STUN_TICKS = 20 * 5;           // оглушення маньяка ломом, 5 с
     private static final int FIST_COOLDOWN_TICKS = 20 * 10; // перезарядка кулака після влучання, 10 с
     private static final float STAMINA_MAX = 100f;
-    private static final float STAMINA_DRAIN = 0.6f;        // за тік бігу
-    private static final float STAMINA_REGEN = 0.35f;       // за тік відпочинку
-    private static final int STAMINA_REGEN_DELAY = 20;      // тіків після бігу до відновлення
-    private static final float FRACTURE_FALL_DAMAGE = 3.0f; // ~падіння з висоти 6+ блоків
+    private static final float STAMINA_DRAIN = 0.6f;
+    private static final float STAMINA_REGEN = 0.35f;
+    private static final int STAMINA_REGEN_DELAY = 20;
+    private static final float FRACTURE_FALL_DAMAGE = 3.0f;
     private static final int ADRENALINE_TICKS = 20 * 8;     // 8 с
+    private static final int LIFT_TICKS = 20 * 6;           // підняти лежачого руками, 6 с
+    private static final int RESCUE_TICKS = 20 * 8;         // зняти з гака, 8 с
+    private static final int HANG_TICKS = 20 * 60;          // час на гаку, 60 с
+    private static final double HOOK_NEAR = 8.0;            // якщо маньяк ближче, таймер стоїть
+    private static final int INTERACT_GAP = 8;              // макс. пауза між натисканнями ПКМ (тіки)
+
+    private enum Status { NORMAL, DOWNED, CARRIED, HANGING }
 
     private static boolean running = false;
     private static MinecraftServer server;
     private static UUID maniac;
+    private static UUID carrying;
     private static int required = 3;
     private static long fistReadyAt = 0;
     private static long stunUntil = 0;
@@ -51,15 +65,25 @@ public final class ManiacGame {
     private static final Map<BlockPos, Integer> progress = new HashMap<>();
     private static final Set<BlockPos> done = new HashSet<>();
     private static final Map<UUID, PlayerState> states = new HashMap<>();
+    private static final Map<UUID, BlockPos> barriers = new HashMap<>();
+    private static final Map<BlockPos, UUID> hookVictims = new HashMap<>();
+    private static final Map<UUID, LiftProgress> lifts = new HashMap<>();
+    private static final Map<UUID, RescueProgress> rescues = new HashMap<>();
 
-    /** Стан виживаючого: стаміна, перелом, адреналін. */
+    /** Стан виживаючого. */
     private static final class PlayerState {
         float stamina = STAMINA_MAX;
         boolean exhausted = false;
         boolean fractured = false;
         int sinceSprint = STAMINA_REGEN_DELAY;
         long adrenalineUntil = 0;
+        Status status = Status.NORMAL;
+        BlockPos hookPos = null;
+        int hangTicks = 0;
     }
+
+    private static final class LiftProgress { UUID target; long last; int ticks; }
+    private static final class RescueProgress { BlockPos hook; long last; int ticks; }
 
     private ManiacGame() {}
 
@@ -88,7 +112,6 @@ public final class ManiacGame {
         running = true;
         required = generators;
 
-        // вимикаємо природне відновлення здоров'я (лікування лише аптечкою)
         GameRules.BooleanRule rule = srv.getGameRules().get(GameRules.NATURAL_REGENERATION);
         savedRegen = rule.get();
         rule.set(false, srv);
@@ -98,14 +121,15 @@ public final class ManiacGame {
         maniac = chosen.getUuid();
 
         for (ServerPlayerEntity p : players) {
+            p.stopRiding();
+            p.setNoGravity(false);
             p.changeGameMode(GameMode.ADVENTURE);
             p.clearStatusEffects();
             p.setHealth(p.getMaxHealth());
             if (p == chosen) {
-                // маньяк без предметів: б'є кулаком
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
                         StatusEffectInstance.INFINITE, 0, false, false));
-                p.sendMessage(Text.literal("§cТи МАНЬЯК! Б'єш кулаком: кожен удар забирає 1/3 здоров'я."), false);
+                p.sendMessage(Text.literal("§cТи МАНЬЯК! Б'єш кулаком: кожен удар забирає 1/3 здоров'я. Поранених піднімай ПКМ і вішай на гаки."), false);
             } else {
                 alive.add(p.getUuid());
                 p.sendMessage(Text.literal("§aТи ВИЖИВШИЙ! Полагодь генераторів: " + generators + " і втікай через ворота."), false);
@@ -118,9 +142,15 @@ public final class ManiacGame {
     public static void stop() {
         if (server != null) {
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                p.stopRiding();
+                p.setNoGravity(false);
                 p.changeGameMode(GameMode.SURVIVAL);
                 p.clearStatusEffects();
                 p.getHungerManager().setFoodLevel(20);
+            }
+            // прибрати невидимі бар'єри, що змушували лежати
+            for (UUID id : new ArrayList<>(barriers.keySet())) {
+                removeBarrier(id, server.getOverworld());
             }
             if (regenOverridden) {
                 server.getGameRules().get(GameRules.NATURAL_REGENERATION).set(savedRegen, server);
@@ -140,6 +170,7 @@ public final class ManiacGame {
     private static void reset() {
         running = false;
         maniac = null;
+        carrying = null;
         fistReadyAt = 0;
         stunUntil = 0;
         alive.clear();
@@ -147,6 +178,10 @@ public final class ManiacGame {
         progress.clear();
         done.clear();
         states.clear();
+        barriers.clear();
+        hookVictims.clear();
+        lifts.clear();
+        rescues.clear();
     }
 
     // ---------- запити для предметів ----------
@@ -155,8 +190,9 @@ public final class ManiacGame {
         return running && p.getUuid().equals(maniac);
     }
 
+    /** Живий виживший, який може діяти (не лежить, не несеться, не висить). */
     public static boolean isSurvivor(ServerPlayerEntity p) {
-        return running && alive.contains(p.getUuid());
+        return running && alive.contains(p.getUuid()) && state(p.getUuid()).status == Status.NORMAL;
     }
 
     public static ServerPlayerEntity getManiac(MinecraftServer srv) {
@@ -188,7 +224,6 @@ public final class ManiacGame {
 
     public static void useAdrenaline(ServerPlayerEntity p) {
         state(p.getUuid()).adrenalineUntil = now() + ADRENALINE_TICKS;
-        // Швидкість V = +100% = ×2
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, ADRENALINE_TICKS, 4, false, true));
         p.sendMessage(Text.literal("§6Адреналін! Швидкість ×2 на 8 секунд."), true);
     }
@@ -200,16 +235,15 @@ public final class ManiacGame {
         broadcast("§bМаньяка оглушено на " + (STUN_TICKS / 20) + " секунд!");
     }
 
-    // ---------- дії гравців ----------
+    // ---------- генератори й ворота ----------
 
     public static void repair(ServerPlayerEntity p, ServerWorld world, BlockPos pos) {
         if (!running) { p.sendMessage(Text.literal("§7Раунд не почався."), true); return; }
         if (isManiac(p)) { p.sendMessage(Text.literal("§cМаньяк не вміє ремонтувати."), true); return; }
-        if (!alive.contains(p.getUuid())) return;
+        if (!isSurvivor(p)) return;
         BlockPos key = pos.toImmutable();
         if (done.contains(key)) { p.sendMessage(Text.literal("§aЦей генератор уже полагоджено."), true); return; }
 
-        // Гайковий ключ у руці: ремонт вдвічі швидший, міцність 100 витрачається пропорційно роботі
         ItemStack held = p.getMainHandStack();
         boolean wrench = held.isOf(ModItems.WRENCH);
         int add = wrench ? REPAIR_PER_USE * 2 : REPAIR_PER_USE;
@@ -237,7 +271,7 @@ public final class ManiacGame {
     }
 
     public static void tryEscape(ServerPlayerEntity p) {
-        if (!running || !alive.contains(p.getUuid())) return;
+        if (!running || !isSurvivor(p)) return;
         if (done.size() < required) {
             p.sendMessage(Text.literal("§cВорота зачинені. Генераторів: " + done.size() + "/" + required), true);
             return;
@@ -249,9 +283,12 @@ public final class ManiacGame {
         checkEnd();
     }
 
-    // ---------- удар маньяка ----------
+    // ---------- удар маньяка, лежання, піднімання ----------
 
     private static void handleManiacHit(ServerPlayerEntity attacker, ServerPlayerEntity victim) {
+        PlayerState vs = state(victim.getUuid());
+        if (vs.status != Status.NORMAL) return; // лежачих, несених і повішених не б'ємо
+
         long t = now();
         if (t < stunUntil) {
             attacker.sendMessage(Text.literal("§bТи оглушений!"), true);
@@ -262,10 +299,9 @@ public final class ManiacGame {
             attacker.sendMessage(Text.literal("§cКулак перезаряджається: " + left + " с"), true);
             return;
         }
-        // влучання по гравцю запускає перезарядку кулака
         fistReadyAt = t + FIST_COOLDOWN_TICKS;
+        lifts.remove(victim.getUuid()); // удар скидає прогрес піднімання, яке він робив
 
-        // Щит у руці поглинає удар
         for (Hand hand : Hand.values()) {
             ItemStack stack = victim.getStackInHand(hand);
             if (stack.isOf(ModItems.SHIELD)) {
@@ -278,24 +314,215 @@ public final class ManiacGame {
             }
         }
 
-        victim.stopUsingItem(); // лікування чи бандаж переривається
+        victim.stopUsingItem();
         victim.getWorld().playSound(null, victim.getBlockPos(), SoundEvents.ENTITY_PLAYER_HURT,
                 SoundCategory.PLAYERS, 1.0f, 1.0f);
         float newHealth = victim.getHealth() - victim.getMaxHealth() / 3.0f;
         if (newHealth <= 0.1f) {
-            eliminate(victim);
+            down(victim);
         } else {
             victim.setHealth(newHealth);
             attacker.sendMessage(Text.literal("§aВлучив!"), true);
         }
     }
 
+    /** Здоров'я скінчилось: гравець лежить на землі й не може рухатися. */
+    private static void down(ServerPlayerEntity victim) {
+        PlayerState s = state(victim.getUuid());
+        s.status = Status.DOWNED;
+        victim.setHealth(1.0f);
+        immobilize(victim);
+        placeBarrier(victim);
+        victim.sendMessage(Text.literal("§cТи лежиш! Чекай, поки напарник підніме тебе."), false);
+        broadcast("§c" + victim.getName().getString() + " поранений і лежить на землі!");
+    }
+
+    private static void immobilize(ServerPlayerEntity p) {
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, StatusEffectInstance.INFINITE, 9, false, false));
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, StatusEffectInstance.INFINITE, 128, false, false));
+    }
+
+    private static void free(ServerPlayerEntity p) {
+        p.removeStatusEffect(StatusEffects.SLOWNESS);
+        p.removeStatusEffect(StatusEffects.JUMP_BOOST);
+    }
+
+    /** Невидимий бар'єр над головою змушує гравця повзти (лежати). */
+    private static void placeBarrier(ServerPlayerEntity p) {
+        ServerWorld world = p.getServerWorld();
+        BlockPos up = p.getBlockPos().up();
+        if (world.getBlockState(up).isAir()) {
+            world.setBlockState(up, Blocks.BARRIER.getDefaultState());
+            barriers.put(p.getUuid(), up);
+        }
+    }
+
+    private static void removeBarrier(UUID id, ServerWorld world) {
+        BlockPos pos = barriers.remove(id);
+        if (pos != null && world != null && world.getBlockState(pos).isOf(Blocks.BARRIER)) {
+            world.setBlockState(pos, Blocks.AIR.getDefaultState());
+        }
+    }
+
+    /** Повернути гравцю нормальний фізичний стан (без здоров'я і повідомлень). */
+    private static void cleanup(ServerPlayerEntity p) {
+        UUID id = p.getUuid();
+        p.stopRiding();
+        p.setNoGravity(false);
+        free(p);
+        removeBarrier(id, p.getServerWorld());
+        PlayerState s = state(id);
+        if (s.hookPos != null) {
+            hookVictims.remove(s.hookPos);
+            s.hookPos = null;
+        }
+        s.status = Status.NORMAL;
+        if (id.equals(carrying)) carrying = null;
+        lifts.values().removeIf(l -> l.target.equals(id));
+        rescues.remove(id);
+    }
+
+    /** Гравця піднято (руками або знято з гака): 1/3 здоров'я. */
+    private static void revive(ServerPlayerEntity p) {
+        cleanup(p);
+        p.setHealth(p.getMaxHealth() / 3.0f);
+        p.sendMessage(Text.literal("§aТебе піднято! Біжи!"), true);
+        broadcast("§a" + p.getName().getString() + " знову на ногах!");
+    }
+
+    /** Маньяк піднімає лежачого на плечі. */
+    private static void pickUp(ServerPlayerEntity m, ServerPlayerEntity victim) {
+        if (carrying != null) {
+            m.sendMessage(Text.literal("§cТи вже несеш гравця."), true);
+            return;
+        }
+        PlayerState vs = state(victim.getUuid());
+        if (vs.status != Status.DOWNED) return;
+        removeBarrier(victim.getUuid(), victim.getServerWorld());
+        vs.status = Status.CARRIED;
+        carrying = victim.getUuid();
+        if (!victim.startRiding(m, true)) {
+            victim.requestTeleport(m.getX(), m.getY(), m.getZ());
+        }
+        m.sendMessage(Text.literal("§6Ти несеш " + victim.getName().getString() + ". Підійди до гака й натисни ПКМ."), true);
+        victim.sendMessage(Text.literal("§cМаньяк несе тебе до гака!"), true);
+    }
+
+    /** Виживший руками піднімає лежачого напарника (утримувати ПКМ). */
+    private static void liftStep(ServerPlayerEntity actor, ServerPlayerEntity target) {
+        long t = now();
+        LiftProgress lp = lifts.get(actor.getUuid());
+        if (lp == null || !lp.target.equals(target.getUuid()) || t - lp.last > INTERACT_GAP) {
+            lp = new LiftProgress();
+            lp.target = target.getUuid();
+            lp.last = t;
+            lp.ticks = 0;
+            lifts.put(actor.getUuid(), lp);
+        } else {
+            lp.ticks += (int) (t - lp.last);
+            lp.last = t;
+        }
+        if (lp.ticks >= LIFT_TICKS) {
+            lifts.remove(actor.getUuid());
+            revive(target);
+            return;
+        }
+        actor.sendMessage(Text.literal("§aПіднімаєш: " + (lp.ticks * 100 / LIFT_TICKS) + "%"), true);
+    }
+
+    // ---------- гаки ----------
+
+    private static Vec3d hangPosition(BlockPos hook, Direction facing) {
+        double x = hook.getX() + 0.5 + facing.getOffsetX() * 0.75;
+        double z = hook.getZ() + 0.5 + facing.getOffsetZ() * 0.75;
+        return new Vec3d(x, hook.getY() - 0.5, z);
+    }
+
+    /** ПКМ по гаку: маньяк вішає, виживший рятує. */
+    public static void hookUse(ServerPlayerEntity p, ServerWorld world, BlockPos pos, BlockState hookState) {
+        if (!running) { p.sendMessage(Text.literal("§7Раунд не почався."), true); return; }
+        BlockPos key = pos.toImmutable();
+
+        if (isManiac(p)) {
+            if (carrying == null) {
+                p.sendMessage(Text.literal("§7Ти нікого не несеш."), true);
+                return;
+            }
+            if (hookVictims.containsKey(key)) {
+                p.sendMessage(Text.literal("§cГак уже зайнятий."), true);
+                return;
+            }
+            ServerPlayerEntity victim = server.getPlayerManager().getPlayer(carrying);
+            if (victim == null) { carrying = null; return; }
+
+            Direction facing = hookState.get(HookBlock.FACING);
+            PlayerState vs = state(victim.getUuid());
+            victim.stopRiding();
+            vs.status = Status.HANGING;
+            vs.hookPos = key;
+            vs.hangTicks = HANG_TICKS;
+            hookVictims.put(key, victim.getUuid());
+            carrying = null;
+            immobilize(victim);
+            victim.setNoGravity(true);
+            Vec3d at = hangPosition(key, facing);
+            victim.networkHandler.requestTeleport(at.x, at.y, at.z, facing.getOpposite().asRotation(), 0.0f);
+            world.playSound(null, pos, SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 1.0f, 0.8f);
+            broadcast("§4" + victim.getName().getString() + " повішений на гак! Рятуйте за 60 секунд!");
+            victim.sendMessage(Text.literal("§cТи висиш на гаку. Чекай порятунку!"), false);
+            return;
+        }
+
+        if (!isSurvivor(p)) return;
+        UUID victimId = hookVictims.get(key);
+        if (victimId == null) {
+            p.sendMessage(Text.literal("§7На цьому гаку нікого немає."), true);
+            return;
+        }
+        ServerPlayerEntity victim = server.getPlayerManager().getPlayer(victimId);
+        if (victim == null) return;
+
+        long t = now();
+        RescueProgress rp = rescues.get(p.getUuid());
+        if (rp == null || !rp.hook.equals(key) || t - rp.last > INTERACT_GAP) {
+            rp = new RescueProgress();
+            rp.hook = key;
+            rp.last = t;
+            rp.ticks = 0;
+            rescues.put(p.getUuid(), rp);
+        } else {
+            rp.ticks += (int) (t - rp.last);
+            rp.last = t;
+        }
+        if (rp.ticks >= RESCUE_TICKS) {
+            rescues.remove(p.getUuid());
+            revive(victim);
+            return;
+        }
+        p.sendMessage(Text.literal("§aРятуєш: " + (rp.ticks * 100 / RESCUE_TICKS) + "%"), true);
+    }
+
     private static void eliminate(ServerPlayerEntity p) {
+        cleanup(p);
         alive.remove(p.getUuid());
         p.setHealth(p.getMaxHealth());
         p.changeGameMode(GameMode.SPECTATOR);
         broadcast("§c" + p.getName().getString() + " загинув!");
         checkEnd();
+    }
+
+    /** Якщо маньяк пішов, а він ніс гравця, гравець лишається лежати. */
+    private static void dropCarried() {
+        if (carrying == null) return;
+        ServerPlayerEntity v = server != null ? server.getPlayerManager().getPlayer(carrying) : null;
+        carrying = null;
+        if (v != null) {
+            v.stopRiding();
+            PlayerState s = state(v.getUuid());
+            s.status = Status.DOWNED;
+            immobilize(v);
+            placeBarrier(v);
+        }
     }
 
     // ---------- події ----------
@@ -305,12 +532,16 @@ public final class ManiacGame {
             if (!running || !(entity instanceof ServerPlayerEntity victim)) return true;
             if (!alive.contains(victim.getUuid())) return true;
 
-            // Падіння: шкоди здоров'ю немає, але з великої висоти буде перелом
+            PlayerState vs = state(victim.getUuid());
+            if (vs.status != Status.NORMAL) {
+                // лежачі, несені й повішені незворушні, крім падіння у безодню
+                return source.isOf(DamageTypes.OUT_OF_WORLD) || source.isOf(DamageTypes.GENERIC_KILL);
+            }
+
             if (source.isOf(DamageTypes.FALL)) {
                 if (amount >= FRACTURE_FALL_DAMAGE) {
-                    PlayerState s = state(victim.getUuid());
-                    if (!s.fractured) {
-                        s.fractured = true;
+                    if (!vs.fractured) {
+                        vs.fractured = true;
                         victim.sendMessage(Text.literal("§cПерелом! Бігати не можна. Потрібен бандаж."), false);
                     }
                 }
@@ -322,7 +553,7 @@ public final class ManiacGame {
                 if (isManiac(a)) {
                     handleManiacHit(a, victim);
                 }
-                return false; // шкоду між виживаючими блокуємо, удар маньяка рахуємо самі
+                return false;
             }
             return true;
         });
@@ -340,23 +571,86 @@ public final class ManiacGame {
             return true;
         });
 
+        // ПКМ по гравцю: маньяк піднімає лежачого, виживший піднімає руками
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (world.isClient || hand != Hand.MAIN_HAND || !running) return ActionResult.PASS;
+            if (!(player instanceof ServerPlayerEntity actor) || !(entity instanceof ServerPlayerEntity target)) {
+                return ActionResult.PASS;
+            }
+            if (!alive.contains(target.getUuid())) return ActionResult.PASS;
+            if (state(target.getUuid()).status != Status.DOWNED) return ActionResult.PASS;
+
+            if (isManiac(actor)) {
+                pickUp(actor, target);
+                return ActionResult.SUCCESS;
+            }
+            if (isSurvivor(actor)) {
+                liftStep(actor, target);
+                return ActionResult.SUCCESS;
+            }
+            return ActionResult.PASS;
+        });
+
         ServerTickEvents.END_SERVER_TICK.register(ManiacGame::tick);
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, srv) -> {
             if (!running) return;
-            UUID id = handler.getPlayer().getUuid();
+            ServerPlayerEntity left = handler.getPlayer();
+            UUID id = left.getUuid();
+            if (id.equals(maniac)) dropCarried();
+            cleanup(left);
             states.remove(id);
             if (alive.remove(id)) {
-                broadcast("§7" + handler.getPlayer().getName().getString() + " вийшов із гри.");
+                broadcast("§7" + left.getName().getString() + " вийшов із гри.");
                 checkEnd();
             }
         });
     }
 
-    /** Щотіку: стаміна й перелом виживших, нескінченне здоров'я маньяка. */
     private static void tick(MinecraftServer srv) {
         if (!running) return;
         long t = srv.getTicks();
+        ServerPlayerEntity maniacPlayer = getManiac(srv);
+
+        // несений гравець лишається на плечах маньяка
+        if (carrying != null) {
+            ServerPlayerEntity cv = srv.getPlayerManager().getPlayer(carrying);
+            if (cv == null || maniacPlayer == null) {
+                carrying = null;
+            } else if (cv.getVehicle() != maniacPlayer) {
+                if (!cv.startRiding(maniacPlayer, true)) {
+                    cv.requestTeleport(maniacPlayer.getX(), maniacPlayer.getY(), maniacPlayer.getZ());
+                }
+            }
+        }
+
+        // таймери гаків
+        for (BlockPos pos : new ArrayList<>(hookVictims.keySet())) {
+            UUID vid = hookVictims.get(pos);
+            ServerPlayerEntity victim = srv.getPlayerManager().getPlayer(vid);
+            if (victim == null) continue;
+            PlayerState s = state(vid);
+            BlockState hookState = victim.getServerWorld().getBlockState(pos);
+            if (!(hookState.getBlock() instanceof HookBlock)) {
+                cleanup(victim); // гак зник: гравець падає
+                continue;
+            }
+            boolean near = maniacPlayer != null
+                    && maniacPlayer.squaredDistanceTo(Vec3d.ofCenter(pos)) <= HOOK_NEAR * HOOK_NEAR;
+            if (!near) s.hangTicks--;
+            if (s.hangTicks <= 0) {
+                broadcast("§4" + victim.getName().getString() + " не дочекався порятунку.");
+                eliminate(victim);
+                continue;
+            }
+            Direction facing = hookState.get(HookBlock.FACING);
+            Vec3d at = hangPosition(pos, facing);
+            if (victim.squaredDistanceTo(at) > 0.25) {
+                victim.networkHandler.requestTeleport(at.x, at.y, at.z, facing.getOpposite().asRotation(), 0.0f);
+            }
+            victim.sendMessage(Text.literal("§cТи висиш: " + ((s.hangTicks + 19) / 20) + " с"
+                    + (near ? " §7(маньяк поруч, таймер стоїть)" : "")), true);
+        }
 
         for (ServerPlayerEntity p : srv.getPlayerManager().getPlayerList()) {
             UUID id = p.getUuid();
@@ -373,6 +667,10 @@ public final class ManiacGame {
             if (!alive.contains(id)) continue;
 
             PlayerState s = state(id);
+            if (s.status != Status.NORMAL) {
+                p.setSprinting(false);
+                continue;
+            }
             boolean adrenaline = t < s.adrenalineUntil;
             boolean sprinting = p.isSprinting();
 
@@ -394,7 +692,6 @@ public final class ManiacGame {
             boolean canSprint = !s.fractured && (adrenaline || !s.exhausted);
             if (!canSprint && p.isSprinting()) p.setSprinting(false);
 
-            // Шкала стаміни показується на шкалі голоду. Рівень голоду 6 і менше блокує біг.
             int food;
             if (!canSprint) {
                 food = 6;

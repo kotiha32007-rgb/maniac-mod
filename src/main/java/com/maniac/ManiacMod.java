@@ -26,6 +26,7 @@ public class ManiacMod implements ModInitializer {
             entries.add(ModBlocks.GENERATOR);
             entries.add(ModBlocks.BOARDS);
             entries.add(ModBlocks.EXIT_GATE);
+            entries.add(ModBlocks.HOOK);
         });
     }
 }

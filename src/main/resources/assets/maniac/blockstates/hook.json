@@ -1,0 +1,19 @@
+{
+ "variants": {
+  "facing=north": {
+   "model": "maniac:block/hook"
+  },
+  "facing=east": {
+   "model": "maniac:block/hook",
+   "y": 90
+  },
+  "facing=south": {
+   "model": "maniac:block/hook",
+   "y": 180
+  },
+  "facing=west": {
+   "model": "maniac:block/hook",
+   "y": 270
+  }
+ }
+}

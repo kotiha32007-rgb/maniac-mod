@@ -20,6 +20,9 @@ public class ModBlocks {
     public static final Block EXIT_GATE = register("exit_gate",
             new ExitGateBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.METAL).nonOpaque()));
 
+    public static final Block HOOK = register("hook",
+            new HookBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.CHAIN).nonOpaque()));
+
     private static Block register(String name, Block block) {
         Identifier id = Identifier.of(ManiacMod.MOD_ID, name);
         Registry.register(Registries.BLOCK, id, block);
