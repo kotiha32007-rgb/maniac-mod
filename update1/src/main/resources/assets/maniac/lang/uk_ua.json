@@ -1,0 +1,13 @@
+{
+  "block.maniac.generator": "Генератор",
+  "block.maniac.boards": "Забиті дошки",
+  "block.maniac.exit_gate": "Ворота виходу",
+  "item.maniac.crowbar": "Лом",
+  "item.maniac.flashlight": "Ліхтарик",
+  "item.maniac.medkit": "Аптечка",
+  "item.maniac.bandage": "Бандаж",
+  "item.maniac.wrench": "Гайковий ключ",
+  "item.maniac.adrenaline": "Адреналін",
+  "item.maniac.shield": "Щит",
+  "item.maniac.energy_drink": "Енергетик"
+}
