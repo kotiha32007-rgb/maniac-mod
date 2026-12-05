@@ -15,6 +15,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.stat.Stats;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
@@ -33,7 +34,12 @@ public final class ManiacGame {
     private static final Random RANDOM = new Random();
 
     // ---- налаштування (легко змінити) ----
-    private static final int REPAIR_PER_USE = 2;            // % за одне натискання (без ключа)
+    private static final float REPAIR_RATE = 100f / (20 * 20); // % за тік: один генератор ~20 секунд (без ключа, наодинці)
+    private static final int[] SKILLCHECK_AT = {25, 50, 75};    // на яких % зʼявляються перевірки
+    private static final int SKILL_BAR_LEN = 20;                // довжина смужки
+    private static final int SKILL_ZONE_LEN = 4;                // ширина зеленої зони
+    private static final int SKILL_TICKS = 36;                  // час на реакцію (1,8 с)
+    private static final int GLOW_TICKS = 20 * 10;              // скільки підсвічується генератор після провалу
     private static final int STUN_TICKS = 20 * 5;           // оглушення маньяка ломом, 5 с
     private static final int FIST_COOLDOWN_TICKS = 20 * 10; // перезарядка кулака після влучання, 10 с
     private static final float STAMINA_MAX = 100f;
@@ -63,13 +69,19 @@ public final class ManiacGame {
 
     private static final Set<UUID> alive = new HashSet<>();
     private static final Set<UUID> escaped = new HashSet<>();
-    private static final Map<BlockPos, Integer> progress = new HashMap<>();
+    private static final Map<BlockPos, Float> progress = new HashMap<>();
     private static final Set<BlockPos> done = new HashSet<>();
     private static final Map<UUID, PlayerState> states = new HashMap<>();
     private static final Map<UUID, BlockPos> barriers = new HashMap<>();
     private static final Map<BlockPos, UUID> hookVictims = new HashMap<>();
     private static final Map<UUID, LiftProgress> lifts = new HashMap<>();
     private static final Map<UUID, RescueProgress> rescues = new HashMap<>();
+    private static final Map<UUID, RepairSession> repairSessions = new HashMap<>();
+    private static final Map<UUID, SkillCheck> skillChecks = new HashMap<>();
+    private static final Map<BlockPos, UUID> checkOwner = new HashMap<>();
+    private static final Map<BlockPos, Integer> checksPassed = new HashMap<>();
+    private static final Map<BlockPos, Long> glowUntil = new HashMap<>();
+    private static final Map<BlockPos, ServerWorld> glowWorld = new HashMap<>();
 
     /** Стан виживаючого. */
     private static final class PlayerState {
@@ -85,6 +97,8 @@ public final class ManiacGame {
 
     private static final class LiftProgress { UUID target; long last; int ticks; }
     private static final class RescueProgress { BlockPos hook; long last; int ticks; }
+    private static final class RepairSession { BlockPos pos; long last; }
+    private static final class SkillCheck { BlockPos gen; long start; int zoneStart; int jumpBaseline; }
 
     private ManiacGame() {}
 
@@ -109,6 +123,7 @@ public final class ManiacGame {
         if (running) return "Раунд уже йде. Спочатку /maniac stop.";
 
         server = srv;
+        clearGlow();
         reset();
         running = true;
         required = generators;
@@ -147,6 +162,7 @@ public final class ManiacGame {
         if (players.isEmpty()) return "Немає гравців.";
 
         server = srv;
+        clearGlow();
         reset();
         running = true;
         testMode = true;
@@ -217,6 +233,7 @@ public final class ManiacGame {
 
     public static void stop() {
         if (server != null) {
+            clearGlow();
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                 p.stopRiding();
                 p.setNoGravity(false);
@@ -259,6 +276,12 @@ public final class ManiacGame {
         hookVictims.clear();
         lifts.clear();
         rescues.clear();
+        repairSessions.clear();
+        skillChecks.clear();
+        checkOwner.clear();
+        checksPassed.clear();
+        glowUntil.clear();
+        glowWorld.clear();
     }
 
     // ---------- запити для предметів ----------
@@ -318,23 +341,57 @@ public final class ManiacGame {
         if (!running) { p.sendMessage(Text.literal("§7Раунд не почався."), true); return; }
         if (isManiac(p)) { p.sendMessage(Text.literal("§cМаньяк не вміє ремонтувати."), true); return; }
         if (!isSurvivor(p)) return;
+        UUID id = p.getUuid();
         BlockPos key = pos.toImmutable();
         if (done.contains(key)) { p.sendMessage(Text.literal("§aЦей генератор уже полагоджено."), true); return; }
+        if (skillChecks.containsKey(id)) return; // іде перевірка, ремонт на паузі
+        if (checkOwner.containsKey(key)) {
+            p.sendMessage(Text.literal("§7Хтось проходить перевірку на цьому генераторі..."), true);
+            return;
+        }
+
+        // Прогрес залежить від часу, а не від кількості кліків: швидше клікати немає сенсу
+        long t = now();
+        RepairSession rs = repairSessions.get(id);
+        int dt = (rs != null && rs.pos.equals(key) && t - rs.last <= INTERACT_GAP) ? (int) (t - rs.last) : 4;
+        if (rs == null) {
+            rs = new RepairSession();
+            repairSessions.put(id, rs);
+        }
+        rs.pos = key;
+        rs.last = t;
+        if (dt <= 0) return;
 
         ItemStack held = p.getMainHandStack();
         boolean wrench = held.isOf(ModItems.WRENCH);
-        int add = wrench ? REPAIR_PER_USE * 2 : REPAIR_PER_USE;
+        float rate = REPAIR_RATE * (wrench ? 2f : 1f);
 
-        int current = progress.getOrDefault(key, 0);
-        int updated = Math.min(100, current + add);
-        int applied = updated - current;
-        progress.put(key, updated);
+        float cur = progress.getOrDefault(key, 0f);
+        int passed = checksPassed.getOrDefault(key, 0);
+        float next = cur + rate * dt;
+
+        boolean triggerCheck = false;
+        if (passed < SKILLCHECK_AT.length && next >= SKILLCHECK_AT[passed]) {
+            next = SKILLCHECK_AT[passed];
+            triggerCheck = true;
+        }
+        if (next > 100f) next = 100f;
+        float applied = next - cur;
+        progress.put(key, next);
+
         if (wrench && applied > 0) {
-            held.damage(applied, p, EquipmentSlot.MAINHAND);
+            int dmg = Math.round(applied);
+            if (dmg > 0) held.damage(dmg, p, EquipmentSlot.MAINHAND);
         }
 
-        if (updated >= 100) {
+        if (triggerCheck) {
+            startSkillCheck(p, key);
+            return;
+        }
+
+        if (next >= 100f) {
             progress.remove(key);
+            checksPassed.remove(key);
             done.add(key);
             world.playSound(null, pos, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 1.0f, 1.0f);
             broadcast("§aГенератор полагоджено! (" + done.size() + "/" + required + ")");
@@ -343,8 +400,128 @@ public final class ManiacGame {
             }
         } else {
             world.playSound(null, pos, SoundEvents.BLOCK_ANVIL_PLACE, SoundCategory.BLOCKS, 0.3f, 1.6f);
-            p.sendMessage(Text.literal("§eРемонт: " + updated + "%" + (wrench ? " (з ключем)" : "")), true);
+            p.sendMessage(Text.literal("§eРемонт: " + (int) next + "%" + (wrench ? " (з ключем)" : "")), true);
         }
+    }
+
+    // ---------- перевірки на вправність (як у DBD) ----------
+
+    private static int jumps(ServerPlayerEntity p) {
+        return p.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(Stats.JUMP));
+    }
+
+    private static void startSkillCheck(ServerPlayerEntity p, BlockPos gen) {
+        SkillCheck sc = new SkillCheck();
+        sc.gen = gen;
+        sc.start = now();
+        sc.zoneStart = 7 + RANDOM.nextInt(9); // зона вміщається у смужку
+        sc.jumpBaseline = jumps(p);
+        skillChecks.put(p.getUuid(), sc);
+        checkOwner.put(gen, p.getUuid());
+        p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
+                SoundCategory.PLAYERS, 1.0f, 0.6f);
+    }
+
+    private static void cancelSkillCheck(UUID id) {
+        SkillCheck sc = skillChecks.remove(id);
+        if (sc != null) checkOwner.remove(sc.gen);
+    }
+
+    private static void tickSkillChecks(MinecraftServer srv, long t) {
+        for (UUID id : new ArrayList<>(skillChecks.keySet())) {
+            SkillCheck sc = skillChecks.get(id);
+            ServerPlayerEntity p = srv.getPlayerManager().getPlayer(id);
+            if (sc == null) continue;
+            if (p == null) { cancelSkillCheck(id); continue; }
+
+            long elapsed = t - sc.start;
+            int needle = (int) (elapsed * SKILL_BAR_LEN / SKILL_TICKS);
+            if (jumps(p) > sc.jumpBaseline) {
+                boolean hit = needle >= sc.zoneStart && needle < sc.zoneStart + SKILL_ZONE_LEN;
+                resolveSkillCheck(p, sc, hit);
+                continue;
+            }
+            if (elapsed >= SKILL_TICKS) {
+                resolveSkillCheck(p, sc, false);
+                continue;
+            }
+            StringBuilder bar = new StringBuilder("§eПРОБІЛ! ");
+            for (int i = 0; i < SKILL_BAR_LEN; i++) {
+                if (i == needle) bar.append("§c§l▌");
+                else if (i >= sc.zoneStart && i < sc.zoneStart + SKILL_ZONE_LEN) bar.append("§a█");
+                else bar.append("§8░");
+            }
+            p.sendMessage(Text.literal(bar.toString()), true);
+        }
+    }
+
+    private static void resolveSkillCheck(ServerPlayerEntity p, SkillCheck sc, boolean hit) {
+        cancelSkillCheck(p.getUuid());
+        BlockPos gen = sc.gen;
+        ServerWorld world = p.getServerWorld();
+        if (hit) {
+            int passed = checksPassed.merge(gen, 1, Integer::sum);
+            world.playSound(null, gen, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.BLOCKS, 0.6f, 1.6f);
+            p.sendMessage(Text.literal("§aВлучив! (" + passed + "/" + SKILLCHECK_AT.length + ")"), true);
+        } else {
+            // відкат до останнього пройденого порога (25/50/75%), а не до нуля
+            int passedBefore = checksPassed.getOrDefault(gen, 0);
+            int resetTo = passedBefore > 0 ? SKILLCHECK_AT[passedBefore - 1] : 0;
+            progress.put(gen, (float) resetTo);
+            world.playSound(null, gen, SoundEvents.BLOCK_ANVIL_LAND, SoundCategory.BLOCKS, 1.0f, 0.6f);
+            p.sendMessage(Text.literal("§cПровал! Генератор відкотився до " + resetTo + "%."), true);
+            broadcast("§c" + p.getName().getString() + " помилився: генератор відкотився до " + resetTo
+                    + "% і підсвічений для всіх!");
+            highlight(world, gen);
+        }
+    }
+
+    // ---------- підсвічування генератора (світиться крізь стіни для всіх) ----------
+
+    private static void runCommand(ServerWorld world, String cmd) {
+        if (server == null) return;
+        try {
+            server.getCommandManager().executeWithPrefix(
+                    server.getCommandSource().withWorld(world).withSilent(), cmd);
+        } catch (Exception ignored) {
+            // підсвітка необовʼязкова, гра не повинна падати
+        }
+    }
+
+    private static void highlight(ServerWorld world, BlockPos pos) {
+        BlockPos key = pos.toImmutable();
+        if (!glowUntil.containsKey(key)) {
+            runCommand(world, "summon minecraft:block_display " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+                    + " {block_state:{Name:\"maniac:generator\"},Glowing:1b,glow_color_override:16711680,"
+                    + "Tags:[\"maniac_glow\"],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                    + "translation:[-0.015f,-0.015f,-0.015f],scale:[1.03f,1.03f,1.03f]}}");
+            glowWorld.put(key, world);
+        }
+        glowUntil.put(key, now() + GLOW_TICKS);
+    }
+
+    private static void unhighlight(BlockPos pos) {
+        ServerWorld world = glowWorld.remove(pos);
+        glowUntil.remove(pos);
+        if (world != null) {
+            runCommand(world, "kill @e[type=minecraft:block_display,tag=maniac_glow,x=" + pos.getX()
+                    + ",y=" + pos.getY() + ",z=" + pos.getZ() + ",distance=..1.5]");
+        }
+    }
+
+    private static void tickGlow(long t) {
+        for (BlockPos pos : new ArrayList<>(glowUntil.keySet())) {
+            if (t >= glowUntil.get(pos)) unhighlight(pos);
+        }
+    }
+
+    private static void clearGlow() {
+        if (server == null) return;
+        for (ServerWorld w : server.getWorlds()) {
+            runCommand(w, "kill @e[type=minecraft:block_display,tag=maniac_glow]");
+        }
+        glowUntil.clear();
+        glowWorld.clear();
     }
 
     public static void tryEscape(ServerPlayerEntity p) {
@@ -412,6 +589,7 @@ public final class ManiacGame {
     private static void down(ServerPlayerEntity victim) {
         PlayerState s = state(victim.getUuid());
         s.status = Status.DOWNED;
+        cancelSkillCheck(victim.getUuid());
         victim.setHealth(1.0f);
         immobilize(victim);
         placeBarrier(victim);
@@ -462,6 +640,8 @@ public final class ManiacGame {
         if (id.equals(carrying)) carrying = null;
         lifts.values().removeIf(l -> l.target.equals(id));
         rescues.remove(id);
+        repairSessions.remove(id);
+        cancelSkillCheck(id);
     }
 
     /** Гравця піднято (руками або знято з гака): 1/3 здоров'я. */
@@ -699,6 +879,8 @@ public final class ManiacGame {
         if (!running) return;
         long t = srv.getTicks();
         ServerPlayerEntity maniacPlayer = getManiac(srv);
+        tickSkillChecks(srv, t);
+        tickGlow(t);
 
         // несений гравець лишається на плечах маньяка
         if (carrying != null) {
