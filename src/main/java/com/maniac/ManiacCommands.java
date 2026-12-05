@@ -29,6 +29,20 @@ public class ManiacCommands {
                             ctx.getSource().sendFeedback(() -> Text.literal(s), false);
                             return 1;
                         }))
+                        // тестовий режим для гри в самотності
+                        .then(CommandManager.literal("test")
+                                .executes(ctx -> startTest(ctx.getSource(), 3))
+                                .then(CommandManager.argument("generators", IntegerArgumentType.integer(1, 20))
+                                        .executes(ctx -> startTest(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "generators")))))
+                        .then(CommandManager.literal("hit").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testHit(ctx.getSource().getPlayerOrThrow()))))
+                        .then(CommandManager.literal("down").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testDown(ctx.getSource().getPlayerOrThrow()))))
+                        .then(CommandManager.literal("hang").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testHang(ctx.getSource().getPlayerOrThrow()))))
+                        .then(CommandManager.literal("revive").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testRevive(ctx.getSource().getPlayerOrThrow()))))
                         // тестова команда: видати собі по одному кожного предмета
                         .then(CommandManager.literal("give").executes(ctx -> {
                             ServerPlayerEntity p = ctx.getSource().getPlayerOrThrow();
@@ -46,6 +60,18 @@ public class ManiacCommands {
 
     private static int start(ServerCommandSource source, int generators) {
         String error = ManiacGame.start(source.getServer(), generators);
+        if (error != null) {
+            source.sendError(Text.literal(error));
+            return 0;
+        }
+        return 1;
+    }
+
+    private static int startTest(ServerCommandSource source, int generators) {
+        return result(source, ManiacGame.startTest(source.getServer(), generators));
+    }
+
+    private static int result(ServerCommandSource source, String error) {
         if (error != null) {
             source.sendError(Text.literal(error));
             return 0;

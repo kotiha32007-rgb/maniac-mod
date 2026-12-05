@@ -51,6 +51,7 @@ public final class ManiacGame {
     private enum Status { NORMAL, DOWNED, CARRIED, HANGING }
 
     private static boolean running = false;
+    private static boolean testMode = false;
     private static MinecraftServer server;
     private static UUID maniac;
     private static UUID carrying;
@@ -139,6 +140,81 @@ public final class ManiacGame {
         return null;
     }
 
+    /** Тестовий режим: усі гравці виживші, маньяка немає. Можна грати одному. */
+    public static String startTest(MinecraftServer srv, int generators) {
+        if (running) return "Раунд уже йде. Спочатку /maniac stop.";
+        List<ServerPlayerEntity> players = new ArrayList<>(srv.getPlayerManager().getPlayerList());
+        if (players.isEmpty()) return "Немає гравців.";
+
+        server = srv;
+        reset();
+        running = true;
+        testMode = true;
+        required = generators;
+
+        GameRules.BooleanRule rule = srv.getGameRules().get(GameRules.NATURAL_REGENERATION);
+        savedRegen = rule.get();
+        rule.set(false, srv);
+        regenOverridden = true;
+
+        maniac = null;
+        for (ServerPlayerEntity p : players) {
+            p.stopRiding();
+            p.setNoGravity(false);
+            p.changeGameMode(GameMode.ADVENTURE);
+            p.clearStatusEffects();
+            p.setHealth(p.getMaxHealth());
+            alive.add(p.getUuid());
+            p.sendMessage(Text.literal("§dТЕСТОВИЙ РЕЖИМ: маньяка немає. Команди: /maniac hit, /maniac down, /maniac hang, /maniac revive, /maniac stop."), false);
+        }
+        broadcast("§eТестовий раунд почався! Генераторів потрібно полагодити: " + generators);
+        return null;
+    }
+
+    public static String testHit(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        if (!alive.contains(p.getUuid())) return "Ти не в грі.";
+        if (state(p.getUuid()).status != Status.NORMAL) return "Зараз тебе не можна вразити (ти лежиш або висиш).";
+        dealHit(null, p);
+        return null;
+    }
+
+    public static String testDown(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        if (!alive.contains(p.getUuid())) return "Ти не в грі.";
+        if (state(p.getUuid()).status != Status.NORMAL) return "Ти вже лежиш або висиш.";
+        down(p);
+        return null;
+    }
+
+    public static String testHang(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        if (!alive.contains(p.getUuid())) return "Ти не в грі.";
+        ServerWorld world = p.getServerWorld();
+        BlockPos origin = p.getBlockPos();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos pos : BlockPos.iterate(origin.add(-6, -6, -6), origin.add(6, 6, 6))) {
+            if (world.getBlockState(pos).getBlock() instanceof HookBlock && !hookVictims.containsKey(pos)) {
+                double d = pos.getSquaredDistance(origin);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = pos.toImmutable();
+                }
+            }
+        }
+        if (best == null) return "Поруч (6 блоків) немає вільного гака.";
+        hang(p, world, best, world.getBlockState(best));
+        return null;
+    }
+
+    public static String testRevive(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        if (!alive.contains(p.getUuid())) return "Ти не в грі.";
+        revive(p);
+        return null;
+    }
+
     public static void stop() {
         if (server != null) {
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
@@ -169,6 +245,7 @@ public final class ManiacGame {
 
     private static void reset() {
         running = false;
+        testMode = false;
         maniac = null;
         carrying = null;
         fistReadyAt = 0;
@@ -300,6 +377,11 @@ public final class ManiacGame {
             return;
         }
         fistReadyAt = t + FIST_COOLDOWN_TICKS;
+        dealHit(attacker, victim);
+    }
+
+    /** Сам удар: щит, втрата 1/3 здоров'я, лежання. attacker може бути null (тестовий режим). */
+    private static void dealHit(ServerPlayerEntity attacker, ServerPlayerEntity victim) {
         lifts.remove(victim.getUuid()); // удар скидає прогрес піднімання, яке він робив
 
         for (Hand hand : Hand.values()) {
@@ -309,7 +391,7 @@ public final class ManiacGame {
                 victim.getWorld().playSound(null, victim.getBlockPos(), SoundEvents.ITEM_SHIELD_BLOCK,
                         SoundCategory.PLAYERS, 1.0f, 1.0f);
                 victim.sendMessage(Text.literal("§bЩит поглинув удар!"), true);
-                attacker.sendMessage(Text.literal("§7Щит заблокував удар."), true);
+                if (attacker != null) attacker.sendMessage(Text.literal("§7Щит заблокував удар."), true);
                 return;
             }
         }
@@ -322,7 +404,7 @@ public final class ManiacGame {
             down(victim);
         } else {
             victim.setHealth(newHealth);
-            attacker.sendMessage(Text.literal("§aВлучив!"), true);
+            if (attacker != null) attacker.sendMessage(Text.literal("§aВлучив!"), true);
         }
     }
 
@@ -438,6 +520,26 @@ public final class ManiacGame {
         return new Vec3d(x, hook.getY() - 0.5, z);
     }
 
+    /** Повісити гравця на гак (використовується маньяком і тестовою командою). */
+    private static void hang(ServerPlayerEntity victim, ServerWorld world, BlockPos key, BlockState hookState) {
+        Direction facing = hookState.get(HookBlock.FACING);
+        PlayerState vs = state(victim.getUuid());
+        victim.stopRiding();
+        removeBarrier(victim.getUuid(), victim.getServerWorld());
+        if (victim.getUuid().equals(carrying)) carrying = null;
+        vs.status = Status.HANGING;
+        vs.hookPos = key;
+        vs.hangTicks = HANG_TICKS;
+        hookVictims.put(key, victim.getUuid());
+        immobilize(victim);
+        victim.setNoGravity(true);
+        Vec3d at = hangPosition(key, facing);
+        victim.networkHandler.requestTeleport(at.x, at.y, at.z, facing.getOpposite().asRotation(), 0.0f);
+        world.playSound(null, key, SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 1.0f, 0.8f);
+        broadcast("§4" + victim.getName().getString() + " повішений на гак! Рятуйте за 60 секунд!");
+        victim.sendMessage(Text.literal("§cТи висиш на гаку. Чекай порятунку!"), false);
+    }
+
     /** ПКМ по гаку: маньяк вішає, виживший рятує. */
     public static void hookUse(ServerPlayerEntity p, ServerWorld world, BlockPos pos, BlockState hookState) {
         if (!running) { p.sendMessage(Text.literal("§7Раунд не почався."), true); return; }
@@ -455,21 +557,7 @@ public final class ManiacGame {
             ServerPlayerEntity victim = server.getPlayerManager().getPlayer(carrying);
             if (victim == null) { carrying = null; return; }
 
-            Direction facing = hookState.get(HookBlock.FACING);
-            PlayerState vs = state(victim.getUuid());
-            victim.stopRiding();
-            vs.status = Status.HANGING;
-            vs.hookPos = key;
-            vs.hangTicks = HANG_TICKS;
-            hookVictims.put(key, victim.getUuid());
-            carrying = null;
-            immobilize(victim);
-            victim.setNoGravity(true);
-            Vec3d at = hangPosition(key, facing);
-            victim.networkHandler.requestTeleport(at.x, at.y, at.z, facing.getOpposite().asRotation(), 0.0f);
-            world.playSound(null, pos, SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 1.0f, 0.8f);
-            broadcast("§4" + victim.getName().getString() + " повішений на гак! Рятуйте за 60 секунд!");
-            victim.sendMessage(Text.literal("§cТи висиш на гаку. Чекай порятунку!"), false);
+            hang(victim, world, key, hookState);
             return;
         }
 
