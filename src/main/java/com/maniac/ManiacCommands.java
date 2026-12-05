@@ -2,8 +2,11 @@ package com.maniac;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 
 public class ManiacCommands {
@@ -24,6 +27,19 @@ public class ManiacCommands {
                         .then(CommandManager.literal("status").executes(ctx -> {
                             String s = ManiacGame.status();
                             ctx.getSource().sendFeedback(() -> Text.literal(s), false);
+                            return 1;
+                        }))
+                        // тестова команда: видати собі по одному кожного предмета
+                        .then(CommandManager.literal("give").executes(ctx -> {
+                            ServerPlayerEntity p = ctx.getSource().getPlayerOrThrow();
+                            Item[] items = {
+                                    ModItems.CROWBAR, ModItems.FLASHLIGHT, ModItems.MEDKIT, ModItems.BANDAGE,
+                                    ModItems.WRENCH, ModItems.ADRENALINE, ModItems.SHIELD, ModItems.ENERGY_DRINK
+                            };
+                            for (Item item : items) {
+                                p.giveItemStack(new ItemStack(item));
+                            }
+                            ctx.getSource().sendFeedback(() -> Text.literal("Видано всі предмети."), false);
                             return 1;
                         }))));
     }

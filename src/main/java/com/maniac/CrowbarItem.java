@@ -12,9 +12,9 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-/** Лом: ламає забиті дошки (ПКМ) і застанює маньяка (удар). */
+/** Лом (3 використання): ламає забиті дошки (ПКМ) і оглушує маньяка (удар). */
 public class CrowbarItem extends Item {
-    private static final int STUN_COOLDOWN_TICKS = 20 * 30; // 30 секунд
+    private static final int STUN_COOLDOWN_TICKS = 20 * 10; // 10 секунд
 
     public CrowbarItem(Settings settings) {
         super(settings);
@@ -28,6 +28,10 @@ public class CrowbarItem extends Item {
             if (!world.isClient) {
                 world.breakBlock(pos, false, ctx.getPlayer());
                 world.playSound(null, pos, SoundEvents.BLOCK_WOOD_BREAK, SoundCategory.BLOCKS, 1.0f, 0.8f);
+                PlayerEntity player = ctx.getPlayer();
+                if (player != null) {
+                    ctx.getStack().damage(1, player, ManiacGame.slotFor(ctx.getHand()));
+                }
             }
             return ActionResult.SUCCESS;
         }
@@ -39,9 +43,11 @@ public class CrowbarItem extends Item {
         if (!attacker.getWorld().isClient
                 && attacker instanceof PlayerEntity player
                 && target instanceof ServerPlayerEntity victim
-                && ManiacGame.isManiac(victim)) {
+                && ManiacGame.isManiac(victim)
+                && !ManiacGame.isStunned()) {
             ManiacGame.stun(victim);
             player.getItemCooldownManager().set(this, STUN_COOLDOWN_TICKS);
+            stack.damage(1, attacker, net.minecraft.entity.EquipmentSlot.MAINHAND);
         }
         return true;
     }

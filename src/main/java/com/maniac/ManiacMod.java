@@ -16,6 +16,13 @@ public class ManiacMod implements ModInitializer {
 
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> {
             entries.add(ModItems.CROWBAR);
+            entries.add(ModItems.FLASHLIGHT);
+            entries.add(ModItems.MEDKIT);
+            entries.add(ModItems.BANDAGE);
+            entries.add(ModItems.WRENCH);
+            entries.add(ModItems.ADRENALINE);
+            entries.add(ModItems.SHIELD);
+            entries.add(ModItems.ENERGY_DRINK);
             entries.add(ModBlocks.GENERATOR);
             entries.add(ModBlocks.BOARDS);
             entries.add(ModBlocks.EXIT_GATE);
