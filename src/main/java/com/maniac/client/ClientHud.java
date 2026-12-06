@@ -89,7 +89,7 @@ public final class ClientHud {
                 ItemStack stack = mc.player.getInventory().main.get(i);
                 if (!stack.isEmpty()) {
                     ctx.drawItem(stack, sx + 3, y0 + 3);
-                    ctx.drawStackOverlay(mc.textRenderer, stack, sx + 3, y0 + 3);
+                    ctx.drawItemInSlot(mc.textRenderer, stack, sx + 3, y0 + 3);
                 }
             } else {
                 ctx.drawTexture(ICONS[i], sx + 3, y0 + 3, 0, 0, 16, 16, 16, 16);
