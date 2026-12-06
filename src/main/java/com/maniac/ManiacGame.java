@@ -3,14 +3,19 @@ package com.maniac;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import com.maniac.net.HudPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.damage.DamageTypes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -41,7 +46,11 @@ public final class ManiacGame {
     private static final int SKILL_TICKS = 36;                  // час на реакцію (1,8 с)
     private static final int GLOW_TICKS = 20 * 10;              // скільки підсвічується генератор після провалу
     private static final int STUN_TICKS = 20 * 5;           // оглушення маньяка ломом, 5 с
-    private static final int FIST_COOLDOWN_TICKS = 20 * 10; // перезарядка кулака після влучання, 10 с
+    private static final int FIST_COOLDOWN_TICKS = GameConstants.FIST_COOLDOWN_TICKS; // перезарядка кулака після влучання
+    private static final int EYE_TICKS = 20 * 5;            // скіл 1: підсвічування, 5 с
+    private static final int RUN_TICKS = 20 * 8;            // скіл 2: прискорення, 8 с
+    private static final double SPLASH_RADIUS = 4.0;        // скіл 3: радіус сплеш-атаки
+    private static final double VOICE_RANGE = 24.0;         // голос матері чути на такій відстані
     private static final float STAMINA_MAX = 100f;
     private static final float STAMINA_DRAIN = 0.6f;
     private static final float STAMINA_REGEN = 0.35f;
@@ -82,6 +91,8 @@ public final class ManiacGame {
     private static final Map<BlockPos, Integer> checksPassed = new HashMap<>();
     private static final Map<BlockPos, Long> glowUntil = new HashMap<>();
     private static final Map<BlockPos, ServerWorld> glowWorld = new HashMap<>();
+    private static final long[] skillReadyAt = new long[3];
+    private static final Map<UUID, Long> nextWhisper = new HashMap<>();
 
     /** Стан виживаючого. */
     private static final class PlayerState {
@@ -145,7 +156,7 @@ public final class ManiacGame {
             if (p == chosen) {
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
                         StatusEffectInstance.INFINITE, 0, false, false));
-                p.sendMessage(Text.literal("§cТи МАНЬЯК! Б'єш кулаком: кожен удар забирає 1/3 здоров'я. Поранених піднімай ПКМ і вішай на гаки."), false);
+                p.sendMessage(Text.literal("§cТи ДЖЕЙСОН! Б'єш кулаком (ЛКМ), скіли на клавішах 1, 2, 3. Поранених піднімай ПКМ і вішай на гаки."), false);
             } else {
                 alive.add(p.getUuid());
                 p.sendMessage(Text.literal("§aТи ВИЖИВШИЙ! Полагодь генераторів: " + generators + " і втікай через ворота."), false);
@@ -235,6 +246,7 @@ public final class ManiacGame {
         if (server != null) {
             clearGlow();
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                ServerPlayNetworking.send(p, new HudPayload(0, 0, 0, 0, 0));
                 p.stopRiding();
                 p.setNoGravity(false);
                 p.changeGameMode(GameMode.SURVIVAL);
@@ -282,6 +294,8 @@ public final class ManiacGame {
         checksPassed.clear();
         glowUntil.clear();
         glowWorld.clear();
+        Arrays.fill(skillReadyAt, 0L);
+        nextWhisper.clear();
     }
 
     // ---------- запити для предметів ----------
@@ -692,6 +706,114 @@ public final class ManiacGame {
         actor.sendMessage(Text.literal("§aПіднімаєш: " + (lp.ticks * 100 / LIFT_TICKS) + "%"), true);
     }
 
+    // ---------- скіли маньяка (клавіші 1, 2, 3) ----------
+
+    public static void useSkill(ServerPlayerEntity p, int slot) {
+        if (!running || !isManiac(p) || slot < 0 || slot > 2) return;
+        long t = now();
+        if (t < stunUntil) {
+            p.sendMessage(Text.literal("§bТи оглушений!"), true);
+            return;
+        }
+        if (t < skillReadyAt[slot]) {
+            long left = (skillReadyAt[slot] - t + 19) / 20;
+            p.sendMessage(Text.literal("§cСкіл перезаряджається: " + left + " с"), true);
+            return;
+        }
+        ServerWorld world = p.getServerWorld();
+        switch (slot) {
+            case 0 -> { // око: підсвічує всіх виживших
+                for (UUID id : alive) {
+                    ServerPlayerEntity v = server.getPlayerManager().getPlayer(id);
+                    if (v != null) {
+                        v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, EYE_TICKS, 0, false, false));
+                    }
+                }
+                world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_ENDERMAN_STARE, SoundCategory.PLAYERS, 0.6f, 0.7f);
+                p.sendMessage(Text.literal("§eТи бачиш усіх виживших!"), true);
+            }
+            case 1 -> { // біг: швидкість приблизно ×2,5
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, RUN_TICKS, 7, false, true));
+                world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_RAVAGER_ROAR, SoundCategory.PLAYERS, 0.6f, 1.2f);
+                p.sendMessage(Text.literal("§6Біг!"), true);
+            }
+            default -> { // мачете: удар по площі, урон як у звичайного удару
+                world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 0.8f);
+                world.spawnParticles(ParticleTypes.SWEEP_ATTACK, p.getX(), p.getY() + 1.0, p.getZ(), 6, 1.5, 0.3, 1.5, 0.0);
+                int hits = 0;
+                for (UUID id : new ArrayList<>(alive)) {
+                    ServerPlayerEntity v = server.getPlayerManager().getPlayer(id);
+                    if (v == null || state(id).status != Status.NORMAL) continue;
+                    if (v.squaredDistanceTo(p) <= SPLASH_RADIUS * SPLASH_RADIUS) {
+                        dealHit(p, v);
+                        hits++;
+                    }
+                }
+                p.sendMessage(Text.literal(hits > 0 ? "§aУдар мачете! Влучив у " + hits : "§7Мачете нікого не зачепило."), true);
+            }
+        }
+        skillReadyAt[slot] = t + GameConstants.SKILL_COOLDOWN[slot];
+    }
+
+    // ---------- хотбар на 4 слоти для виживших ----------
+
+    private static void enforceFourSlots(ServerPlayerEntity p) {
+        PlayerInventory inv = p.getInventory();
+        boolean dropped = false;
+        for (int i = 4; i < inv.main.size() + 1; i++) {
+            ItemStack st = i < inv.main.size() ? inv.main.get(i) : inv.offHand.get(0);
+            if (st.isEmpty()) continue;
+            int free = -1;
+            for (int j = 0; j < 4; j++) {
+                if (inv.main.get(j).isEmpty()) { free = j; break; }
+            }
+            ItemStack moving = st.copy();
+            if (i < inv.main.size()) inv.main.set(i, ItemStack.EMPTY); else inv.offHand.set(0, ItemStack.EMPTY);
+            if (free >= 0) {
+                inv.main.set(free, moving);
+            } else {
+                ItemEntity e = p.dropItem(moving, false, true);
+                if (e != null) e.setPickupDelay(80);
+                dropped = true;
+            }
+        }
+        if (dropped) {
+            p.sendMessage(Text.literal("§cУ тебе лише 4 слоти! Зайвий предмет випав."), true);
+        }
+    }
+
+    // ---------- голос матері: шепіт, коли Джейсон поруч ----------
+
+    private static void motherVoice(ServerPlayerEntity p, ServerPlayerEntity maniacPlayer, long t) {
+        if (maniacPlayer == null || testMode) return;
+        double d = Math.sqrt(p.squaredDistanceTo(maniacPlayer));
+        if (d > VOICE_RANGE) return;
+        long next = nextWhisper.getOrDefault(p.getUuid(), 0L);
+        if (t < next) return;
+        float volume = (float) Math.max(0.25, Math.min(1.0, 1.2 - d / VOICE_RANGE));
+        if (d <= 10.0) {
+            p.playSoundToPlayer(SoundEvents.ENTITY_WARDEN_HEARTBEAT, SoundCategory.AMBIENT, volume, 1.0f);
+        } else {
+            p.playSoundToPlayer(SoundEvents.ENTITY_WARDEN_NEARBY_CLOSE, SoundCategory.AMBIENT, volume, 1.3f);
+        }
+        nextWhisper.put(p.getUuid(), t + (long) (20 + 80 * (d / VOICE_RANGE)));
+    }
+
+    // ---------- дані для хотбара на клієнті ----------
+
+    private static void sendHud(MinecraftServer srv, long t) {
+        if (t % 2 != 0) return;
+        int fist = (int) Math.max(0, fistReadyAt - t);
+        int s1 = (int) Math.max(0, skillReadyAt[0] - t);
+        int s2 = (int) Math.max(0, skillReadyAt[1] - t);
+        int s3 = (int) Math.max(0, skillReadyAt[2] - t);
+        for (ServerPlayerEntity p : srv.getPlayerManager().getPlayerList()) {
+            UUID id = p.getUuid();
+            int role = id.equals(maniac) ? 2 : (alive.contains(id) ? 1 : 0);
+            ServerPlayNetworking.send(p, new HudPayload(role, fist, s1, s2, s3));
+        }
+    }
+
     // ---------- гаки ----------
 
     private static Vec3d hangPosition(BlockPos hook, Direction facing) {
@@ -881,6 +1003,7 @@ public final class ManiacGame {
         ServerPlayerEntity maniacPlayer = getManiac(srv);
         tickSkillChecks(srv, t);
         tickGlow(t);
+        sendHud(srv, t);
 
         // несений гравець лишається на плечах маньяка
         if (carrying != null) {
@@ -935,6 +1058,9 @@ public final class ManiacGame {
                 continue;
             }
             if (!alive.contains(id)) continue;
+
+            enforceFourSlots(p);
+            motherVoice(p, maniacPlayer, t);
 
             PlayerState s = state(id);
             if (s.status != Status.NORMAL) {

@@ -1,6 +1,10 @@
 package com.maniac;
 
+import com.maniac.net.HudPayload;
+import com.maniac.net.SkillPayload;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.item.ItemGroups;
 
@@ -13,6 +17,11 @@ public class ManiacMod implements ModInitializer {
         ModItems.register();
         ManiacCommands.register();
         ManiacGame.registerEvents();
+
+        PayloadTypeRegistry.playS2C().register(HudPayload.ID, HudPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(SkillPayload.ID, SkillPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SkillPayload.ID,
+                (payload, context) -> ManiacGame.useSkill(context.player(), payload.slot()));
 
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> {
             entries.add(ModItems.CROWBAR);

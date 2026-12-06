@@ -4,11 +4,18 @@
   "version": "${version}",
   "name": "Maniac",
   "description": "Асиметрична гра: маньяк проти виживших. Полагодь генератори й утікай!",
-  "authors": ["You"],
+  "authors": [
+    "You"
+  ],
   "license": "All-Rights-Reserved",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.maniac.ManiacMod"]
+    "main": [
+      "com.maniac.ManiacMod"
+    ],
+    "client": [
+      "com.maniac.client.ManiacClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.16.0",
