@@ -14,7 +14,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10"
-      - run: gradle build
+      - name: Build
+        shell: bash
+        run: gradle build --console=plain 2>&1 | tee build.log
+      - name: Show compile errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -A2 'error:' build.log | sed 's#/home/runner/work/[^/]*/[^/]*/##' | head -c 3500 > errors.txt || true
+          MSG=$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Помилки компіляції::${MSG}"
+          cat errors.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: maniac-mod
