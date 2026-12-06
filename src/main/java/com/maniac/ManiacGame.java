@@ -192,7 +192,7 @@ public final class ManiacGame {
             p.clearStatusEffects();
             p.setHealth(p.getMaxHealth());
             alive.add(p.getUuid());
-            p.sendMessage(Text.literal("§dТЕСТОВИЙ РЕЖИМ: маньяка немає. Команди: /maniac hit, /maniac down, /maniac hang, /maniac revive, /maniac stop."), false);
+            p.sendMessage(Text.literal("§dТЕСТОВИЙ РЕЖИМ: маньяка немає. Команди: /maniac maniac, /maniac survivor, /maniac hit, /maniac down, /maniac hang, /maniac revive, /maniac stop."), false);
         }
         broadcast("§eТестовий раунд почався! Генераторів потрібно полагодити: " + generators);
         return null;
@@ -232,6 +232,60 @@ public final class ManiacGame {
         }
         if (best == null) return "Поруч (6 блоків) немає вільного гака.";
         hang(p, world, best, world.getBlockState(best));
+        return null;
+    }
+
+    /** Тестовий режим: стати маньяком. Якщо маньяк уже був, він стає виживаючим. */
+    public static String testBecomeManiac(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        UUID id = p.getUuid();
+        if (id.equals(maniac)) return "Ти вже маньяк.";
+
+        if (maniac != null && server != null) {
+            ServerPlayerEntity old = server.getPlayerManager().getPlayer(maniac);
+            dropCarried();
+            if (old != null) {
+                old.clearStatusEffects();
+                states.remove(old.getUuid());
+                alive.add(old.getUuid());
+                old.setHealth(old.getMaxHealth());
+                old.sendMessage(Text.literal("§aТи знову виживший."), false);
+            }
+        }
+
+        cleanup(p);
+        alive.remove(id);
+        states.remove(id);
+        maniac = id;
+        fistReadyAt = 0;
+        stunUntil = 0;
+        Arrays.fill(skillReadyAt, 0L);
+
+        p.getInventory().clear();
+        p.clearStatusEffects();
+        p.setHealth(p.getMaxHealth());
+        p.getHungerManager().setFoodLevel(20);
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
+                StatusEffectInstance.INFINITE, 0, false, false));
+        p.sendMessage(Text.literal("§cТЕСТ: ти ДЖЕЙСОН. Кулак ЛКМ, скіли 1, 2, 3. Щоб повернутися: /maniac survivor."), false);
+        return null;
+    }
+
+    /** Тестовий режим: знову стати виживаючим. */
+    public static String testBecomeSurvivor(ServerPlayerEntity p) {
+        if (!running || !testMode) return "Тестовий режим не активний (/maniac test).";
+        UUID id = p.getUuid();
+        if (alive.contains(id)) return "Ти вже виживший.";
+
+        if (id.equals(maniac)) {
+            dropCarried();
+            maniac = null;
+        }
+        states.remove(id);
+        alive.add(id);
+        p.clearStatusEffects();
+        p.setHealth(p.getMaxHealth());
+        p.sendMessage(Text.literal("§aТЕСТ: ти знову ВИЖИВШИЙ."), false);
         return null;
     }
 
@@ -785,7 +839,7 @@ public final class ManiacGame {
     // ---------- голос матері: шепіт, коли Джейсон поруч ----------
 
     private static void motherVoice(ServerPlayerEntity p, ServerPlayerEntity maniacPlayer, long t) {
-        if (maniacPlayer == null || testMode) return;
+        if (maniacPlayer == null) return;
         double d = Math.sqrt(p.squaredDistanceTo(maniacPlayer));
         if (d > VOICE_RANGE) return;
         long next = nextWhisper.getOrDefault(p.getUuid(), 0L);

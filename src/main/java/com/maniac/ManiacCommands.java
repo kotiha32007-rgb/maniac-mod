@@ -35,6 +35,10 @@ public class ManiacCommands {
                                 .then(CommandManager.argument("generators", IntegerArgumentType.integer(1, 20))
                                         .executes(ctx -> startTest(ctx.getSource(),
                                                 IntegerArgumentType.getInteger(ctx, "generators")))))
+                        .then(CommandManager.literal("maniac").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testBecomeManiac(ctx.getSource().getPlayerOrThrow()))))
+                        .then(CommandManager.literal("survivor").executes(ctx ->
+                                result(ctx.getSource(), ManiacGame.testBecomeSurvivor(ctx.getSource().getPlayerOrThrow()))))
                         .then(CommandManager.literal("hit").executes(ctx ->
                                 result(ctx.getSource(), ManiacGame.testHit(ctx.getSource().getPlayerOrThrow()))))
                         .then(CommandManager.literal("down").executes(ctx ->
