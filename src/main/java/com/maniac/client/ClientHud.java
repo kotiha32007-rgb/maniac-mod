@@ -4,6 +4,7 @@ import com.maniac.GameConstants;
 import com.maniac.ManiacMod;
 import com.maniac.net.HudPayload;
 import com.maniac.net.SkillPayload;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -12,20 +13,40 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Identifier;
 
-/** Власний хотбар: у виживших 4 слоти, у маньяка кулак і три скіли з перезарядками. */
+/**
+ * Власний інтерфейс: ромбові слоти (4 штуки), медальйон із серцем, шкали здоров'я й стаміни.
+ * У виживших 4 предмети, у маньяка кулак і три скіли.
+ */
 public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
+    private static int stamina = 100;
+    private static int flags = 0;
 
+    /** Чи сховала вставка стандартний хотбар у цьому кадрі. */
+    public static boolean hotbarHidden = false;
+
+    private static final Identifier T_SLOT = tex("slot");
+    private static final Identifier T_SEL = tex("slot_sel");
+    private static final Identifier T_EMBLEM = tex("hud_emblem");
+    private static final Identifier T_RED = tex("seg_red");
+    private static final Identifier T_BLUE = tex("seg_blue");
+    private static final Identifier T_GOLD = tex("seg_gold");
+    private static final Identifier T_EMPTY = tex("seg_empty");
     private static final Identifier[] ICONS = {
-            Identifier.of(ManiacMod.MOD_ID, "textures/gui/skill_fist.png"),
-            Identifier.of(ManiacMod.MOD_ID, "textures/gui/skill_eye.png"),
-            Identifier.of(ManiacMod.MOD_ID, "textures/gui/skill_run.png"),
-            Identifier.of(ManiacMod.MOD_ID, "textures/gui/skill_machete.png")
+            tex("skill_fist"), tex("skill_eye"), tex("skill_run"), tex("skill_machete")
     };
     private static final String[] LABELS = {"ЛКМ", "1", "2", "3"};
 
     private ClientHud() {}
+
+    private static Identifier tex(String name) {
+        return Identifier.of(ManiacMod.MOD_ID, "textures/gui/" + name + ".png");
+    }
+
+    public static boolean isActive() {
+        return role != 0;
+    }
 
     public static void update(HudPayload p) {
         role = p.role();
@@ -33,6 +54,8 @@ public final class ClientHud {
         s1 = p.s1();
         s2 = p.s2();
         s3 = p.s3();
+        stamina = p.stamina();
+        flags = p.flags();
     }
 
     public static void tick(MinecraftClient client) {
@@ -60,48 +83,130 @@ public final class ClientHud {
 
     public static void render(DrawContext ctx, RenderTickCounter tickCounter) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (role == 0 || mc.player == null || mc.options.hudHidden) return;
+        if (role == 0 || mc.player == null || mc.options.hudHidden) {
+            hotbarHidden = false;
+            return;
+        }
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
 
         int w = ctx.getScaledWindowWidth();
         int h = ctx.getScaledWindowHeight();
-        int slot = 22;
-        int gap = 3;
-        int count = 4;
-        int total = count * slot + (count - 1) * gap;
-        int x0 = w / 2 - total / 2;
-        int y0 = h - slot - 2;
 
-        // закрити стандартний хотбар і намалювати власну панель
-        ctx.fill(w / 2 - 93, h - 25, w / 2 + 93, h, 0xFF101014);
-        ctx.fill(x0 - 5, y0 - 2, x0 + total + 5, y0 + slot + 2, 0xFF1C1C22);
+        drawHotbar(ctx, mc, w, h);
+        if (role == 1) {
+            drawVitals(ctx, mc, h);
+        }
+        hotbarHidden = false;
+    }
+
+    // ---------- ромбовий хотбар ----------
+
+    private static void drawHotbar(DrawContext ctx, MinecraftClient mc, int w, int h) {
+        final int size = 32;
+        final int step = 28;
+        final int count = 4;
+        int total = step * (count - 1) + size;
+        int x0 = w / 2 - total / 2;
+        int y0 = h - size - 4;
+
+        // запасний варіант: якщо стандартний хотбар не вдалося сховати, закриваємо його панеллю
+        if (!hotbarHidden) {
+            ctx.fill(w / 2 - 93, h - 25, w / 2 + 93, h, 0xFF101014);
+        }
 
         int[] left = {fist, s1, s2, s3};
         int[] max = {GameConstants.FIST_COOLDOWN_TICKS, GameConstants.SKILL_COOLDOWN[0],
                 GameConstants.SKILL_COOLDOWN[1], GameConstants.SKILL_COOLDOWN[2]};
+        int selectedIndex = role == 1 ? mc.player.getInventory().selectedSlot : -1;
 
-        for (int i = 0; i < count; i++) {
-            int sx = x0 + i * (slot + gap);
-            boolean selected = role == 1 && mc.player.getInventory().selectedSlot == i;
-            ctx.fill(sx, y0, sx + slot, y0 + slot, selected ? 0xFFE6C84A : 0xFF4A4A55);
-            ctx.fill(sx + 1, y0 + 1, sx + slot - 1, y0 + slot - 1, 0xFF26262D);
+        // спочатку звичайні слоти, потім вибраний (щоб біла рамка була зверху)
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < count; i++) {
+                boolean selected = i == selectedIndex;
+                if ((pass == 0) == selected) continue;
+                int sx = x0 + i * step;
+                ctx.drawTexture(selected ? T_SEL : T_SLOT, sx, y0, 0, 0, size, size, size, size);
 
-            if (role == 1) {
-                ItemStack stack = mc.player.getInventory().main.get(i);
-                if (!stack.isEmpty()) {
-                    ctx.drawItem(stack, sx + 3, y0 + 3);
-                    ctx.drawItemInSlot(mc.textRenderer, stack, sx + 3, y0 + 3);
+                int ix = sx + size / 2 - 8;
+                int iy = y0 + size / 2 - 8;
+                if (role == 1) {
+                    ItemStack stack = mc.player.getInventory().main.get(i);
+                    if (!stack.isEmpty()) {
+                        ctx.drawItem(stack, ix, iy);
+                        ctx.drawItemInSlot(mc.textRenderer, stack, ix, iy);
+                    }
+                } else {
+                    ctx.drawTexture(ICONS[i], ix, iy, 0, 0, 16, 16, 16, 16);
+                    if (left[i] > 0) {
+                        float ratio = Math.min(1.0f, left[i] / (float) max[i]);
+                        ctx.fill(ix, iy, ix + 16, iy + (int) (16 * ratio), 0xB0000000);
+                        ctx.drawCenteredTextWithShadow(mc.textRenderer, String.valueOf((left[i] + 19) / 20),
+                                sx + size / 2, y0 + size / 2 - 4, 0xFFFFFF);
+                    }
                 }
-            } else {
-                ctx.drawTexture(ICONS[i], sx + 3, y0 + 3, 0, 0, 16, 16, 16, 16);
-                if (left[i] > 0) {
-                    float ratio = Math.min(1.0f, left[i] / (float) max[i]);
-                    int coverH = (int) ((slot - 2) * ratio);
-                    ctx.fill(sx + 1, y0 + 1, sx + slot - 1, y0 + 1 + coverH, 0xB0000000);
-                    ctx.drawCenteredTextWithShadow(mc.textRenderer, String.valueOf((left[i] + 19) / 20),
-                            sx + slot / 2, y0 + 7, 0xFFFFFF);
-                }
-                ctx.drawCenteredTextWithShadow(mc.textRenderer, LABELS[i], sx + slot / 2, y0 - 11, 0xFFCCCCCC);
             }
         }
+        if (role == 2) {
+            for (int i = 0; i < count; i++) {
+                ctx.drawCenteredTextWithShadow(mc.textRenderer, LABELS[i], x0 + i * step + size / 2, y0 - 9, 0xFFCCCCCC);
+            }
+        }
+    }
+
+    // ---------- медальйон, здоров'я, стаміна ----------
+
+    private static void drawVitals(DrawContext ctx, MinecraftClient mc, int h) {
+        final int ex = 6;
+        final int ey = h - 40;
+        ctx.drawTexture(T_EMBLEM, ex, ey, 0, 0, 32, 32, 32, 32);
+
+        final int bx = ex + 30;
+        final int healthY = ey + 5;
+        final int staminaY = ey + 18;
+        final int barW = 10 * 9 + 3;
+
+        drawBarFrame(ctx, bx, healthY, barW);
+        drawBarFrame(ctx, bx, staminaY, barW);
+
+        float healthFrac = clamp01(mc.player.getHealth() / mc.player.getMaxHealth());
+        drawSegments(ctx, bx + 2, healthY + 2, healthFrac, T_RED);
+
+        float staminaFrac = clamp01(stamina / 100.0f);
+        boolean adrenaline = (flags & 4) != 0;
+        drawSegments(ctx, bx + 2, staminaY + 2, staminaFrac, adrenaline ? T_GOLD : T_BLUE);
+
+        if ((flags & 1) != 0) {
+            ctx.drawText(mc.textRenderer, "ПЕРЕЛОМ", bx + 2, healthY - 10, 0xFFFF5555, true);
+        } else if ((flags & 8) != 0) {
+            ctx.drawText(mc.textRenderer, "ПОРАНЕНИЙ", bx + 2, healthY - 10, 0xFFFF5555, true);
+        } else if ((flags & 2) != 0) {
+            ctx.drawText(mc.textRenderer, "ВИСНАЖЕНИЙ", bx + 2, healthY - 10, 0xFFFFAA55, true);
+        }
+    }
+
+    private static void drawBarFrame(DrawContext ctx, int x, int y, int width) {
+        ctx.fill(x, y, x + width, y + 11, 0xFF3A3A46);
+        ctx.fill(x + 1, y + 1, x + width - 1, y + 10, 0xFF121218);
+    }
+
+    private static void drawSegments(DrawContext ctx, int x, int y, float frac, Identifier filled) {
+        for (int i = 0; i < 10; i++) {
+            int sx = x + i * 9;
+            float f = frac * 10 - i;
+            if (f >= 1.0f) {
+                ctx.drawTexture(filled, sx, y, 0, 0, 8, 6, 8, 6);
+            } else if (f > 0.0f) {
+                int part = Math.max(1, Math.min(7, Math.round(f * 8)));
+                ctx.drawTexture(filled, sx, y, 0, 0, part, 6, 8, 6);
+                ctx.drawTexture(T_EMPTY, sx + part, y, part, 0, 8 - part, 6, 8, 6);
+            } else {
+                ctx.drawTexture(T_EMPTY, sx, y, 0, 0, 8, 6, 8, 6);
+            }
+        }
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
     }
 }

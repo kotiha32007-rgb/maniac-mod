@@ -300,7 +300,7 @@ public final class ManiacGame {
         if (server != null) {
             clearGlow();
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-                ServerPlayNetworking.send(p, new HudPayload(0, 0, 0, 0, 0));
+                ServerPlayNetworking.send(p, new HudPayload(0, 0, 0, 0, 0, 100, 0));
                 p.stopRiding();
                 p.setNoGravity(false);
                 p.changeGameMode(GameMode.SURVIVAL);
@@ -864,7 +864,17 @@ public final class ManiacGame {
         for (ServerPlayerEntity p : srv.getPlayerManager().getPlayerList()) {
             UUID id = p.getUuid();
             int role = id.equals(maniac) ? 2 : (alive.contains(id) ? 1 : 0);
-            ServerPlayNetworking.send(p, new HudPayload(role, fist, s1, s2, s3));
+            int stamina = 100;
+            int flags = 0;
+            if (role == 1) {
+                PlayerState ps = state(id);
+                stamina = Math.round(ps.stamina);
+                if (ps.fractured) flags |= 1;
+                if (ps.exhausted) flags |= 2;
+                if (t < ps.adrenalineUntil) flags |= 4;
+                if (ps.status != Status.NORMAL) flags |= 8;
+            }
+            ServerPlayNetworking.send(p, new HudPayload(role, fist, s1, s2, s3, stamina, flags));
         }
     }
 
