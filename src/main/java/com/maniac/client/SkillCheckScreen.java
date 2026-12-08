@@ -14,26 +14,27 @@ import org.lwjgl.glfw.GLFW;
 import java.util.Random;
 
 /**
- * Вікно мінігри ремонту генератора: тримай стрілку в зеленому секторі (A і D) і затисни пробіл,
- * щоб зарядити котушку. Дві помилки, і котушка не запуститься.
+ * Вікно мінігри ремонту генератора у стилі Dead by Daylight: стрілка сама крутиться по колу,
+ * треба натиснути пробіл, коли вона в зеленому секторі. Одне влучання запускає котушку.
+ * Промах або пропущений сектор це помилка. Дві помилки, і котушка не запуститься.
  */
 public class SkillCheckScreen extends Screen {
-    private static final int MAX_ERRORS = 2;
+    private static final int MAX_ERRORS = 1;
+    private static final float SPEED = 0.04f; // обертів за тік (≈1,25 с на оберт)
+    private static final float ZONE_HALF = 0.045f;
     private static final Identifier GEAR = Identifier.of(ManiacMod.MOD_ID, "textures/gui/gear.png");
 
     private final int coil;
     private final int total;
     private final Random random = new Random();
 
-    private final float zoneCenter;
-    private final float zoneHalf = 0.075f;
-    private float pos;
-    private float prevPos;
-    private float vel = 0f;
-    private float wind = 0f;
-    private float charge = 0f;
+    private float zoneCenter;
+    private float pos = 0f;
+    private float prevPos = 0f;
+    private int startDelay = 12;
+    private boolean wasInZone = false;
     private int errors = 0;
-    private int errorCooldown = 0;
+    private int flash = 0;
     private boolean stable = true;
 
     private boolean finished = false;
@@ -42,17 +43,13 @@ public class SkillCheckScreen extends Screen {
     private boolean reported = false;
     private boolean silent = false;
 
-    private boolean aDown;
-    private boolean dDown;
     private boolean spaceDown;
 
     public SkillCheckScreen(int coil, int total) {
         super(Text.literal("Стабілізація котушок"));
         this.coil = coil;
         this.total = total;
-        this.zoneCenter = 0.3f + random.nextFloat() * 0.4f;
-        this.pos = zoneCenter + (random.nextBoolean() ? 0.28f : -0.28f);
-        this.prevPos = pos;
+        this.zoneCenter = 0.45f + random.nextFloat() * 0.45f;
     }
 
     @Override
@@ -75,60 +72,72 @@ public class SkillCheckScreen extends Screen {
         super.removed();
     }
 
-    private static boolean down(long window, int key) {
-        return InputUtil.isKeyPressed(window, key);
+    /** Різниця між положенням стрілки й центром сектора, у межах -0,5..0,5 оберту. */
+    private float offset() {
+        float d = (pos - zoneCenter) % 1f;
+        if (d > 0.5f) d -= 1f;
+        if (d < -0.5f) d += 1f;
+        return d;
+    }
+
+    private void miss() {
+        errors++;
+        stable = false;
+        flash = 10;
+        wasInZone = false;
+        if (errors >= MAX_ERRORS) {
+            finished = true;
+            success = false;
+        } else {
+            // новий сектор попереду стрілки
+            zoneCenter = (pos + 0.3f + random.nextFloat() * 0.5f) % 1f;
+        }
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_SPACE) {
+            if (!finished && startDelay <= 0) {
+                if (Math.abs(offset()) <= ZONE_HALF) {
+                    finished = true;
+                    success = true;
+                    stable = true;
+                    flash = 10;
+                } else {
+                    miss();
+                }
+            }
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
     public void tick() {
         if (client == null) return;
+        spaceDown = InputUtil.isKeyPressed(client.getWindow().getHandle(), GLFW.GLFW_KEY_SPACE);
+        if (flash > 0) {
+            flash--;
+            if (flash == 0 && !finished) stable = true;
+        }
         if (finished) {
             if (++endTimer >= 18) client.setScreen(null);
             return;
         }
-        long win = client.getWindow().getHandle();
-        aDown = down(win, GLFW.GLFW_KEY_A);
-        dDown = down(win, GLFW.GLFW_KEY_D);
-        spaceDown = down(win, GLFW.GLFW_KEY_SPACE);
-
-        // стрілка тремтить і зноситься вітром, A і D її підштовхують
-        wind += (random.nextFloat() - 0.5f) * 0.0004f;
-        wind = Math.max(-0.0025f, Math.min(0.0025f, wind));
-        vel += (random.nextFloat() - 0.5f) * 0.002f + wind;
-        if (aDown) vel -= 0.0018f;
-        if (dDown) vel += 0.0018f;
-        vel *= 0.90f;
-        prevPos = pos;
-        pos += vel;
-        if (pos < 0f) { pos = 0f; vel = -vel * 0.3f; }
-        if (pos > 1f) { pos = 1f; vel = -vel * 0.3f; }
-
-        boolean inZone = Math.abs(pos - zoneCenter) <= zoneHalf;
-        if (errorCooldown > 0) errorCooldown--;
-
-        if (spaceDown) {
-            if (inZone) {
-                stable = true;
-                charge += 0.022f;
-            } else {
-                stable = false;
-                charge = Math.max(0f, charge - 0.04f);
-                if (errorCooldown == 0) {
-                    errors++;
-                    errorCooldown = 20;
-                }
-            }
-        } else {
-            stable = true;
-            charge = Math.max(0f, charge - 0.015f);
+        if (startDelay > 0) {
+            startDelay--;
+            prevPos = pos;
+            return;
         }
+        prevPos = pos;
+        pos += SPEED;
 
-        if (charge >= 1f) {
-            finished = true;
-            success = true;
-        } else if (errors >= MAX_ERRORS) {
-            finished = true;
-            success = false;
+        boolean inZone = Math.abs(offset()) <= ZONE_HALF;
+        if (inZone) {
+            wasInZone = true;
+        } else if (wasInZone) {
+            // стрілка проскочила сектор без натискання
+            miss();
         }
     }
 
@@ -152,8 +161,8 @@ public class SkillCheckScreen extends Screen {
         String esc = "Esc — вийти";
         ctx.drawText(textRenderer, esc, px + pw - 10 - textRenderer.getWidth(esc), py + 8, 0xFF7C93A0, false);
         ctx.fill(px + 8, py + 20, px + pw - 8, py + 21, 0xFF2A4A5A);
-        ctx.drawText(textRenderer, "Тримай стрілку в зеленому секторі (A і D)", px + 10, py + 25, 0xFFDFF4FA, false);
-        ctx.drawText(textRenderer, "і затисни пробіл для заряду.", px + 10, py + 35, 0xFFDFF4FA, false);
+        ctx.drawText(textRenderer, "Натисни пробіл, коли стрілка в зеленому", px + 10, py + 25, 0xFFDFF4FA, false);
+        ctx.drawText(textRenderer, "секторі. Пропустиш сектор, це помилка.", px + 10, py + 35, 0xFFDFF4FA, false);
 
         // ліва панель: циферблат
         int lx = px + 10;
@@ -165,7 +174,7 @@ public class SkillCheckScreen extends Screen {
         ctx.drawTexture(GEAR, lx + 6, ly + 6, 26, 26, 0, 0, 32, 32, 32, 32);
         ctx.drawTexture(GEAR, lx + lw - 36, ly + 8, 30, 30, 0, 0, 32, 32, 32, 32);
         ctx.drawTexture(GEAR, lx + lw - 30, ly + lh - 34, 24, 24, 0, 0, 32, 32, 32, 32);
-        float shownPos = prevPos + (pos - prevPos) * delta;
+        float shownPos = prevPos + (pos - prevPos) * (finished ? 0f : delta);
         drawDial(ctx, lx + lw / 2, ly + lh / 2 + 2, 44, shownPos);
 
         // права панель: стан
@@ -206,7 +215,7 @@ public class SkillCheckScreen extends Screen {
         int cw = 92;
         int cx0 = rcx - cw / 2;
         ctx.fill(cx0, ry + 66, cx0 + cw, ry + 71, 0xFF4A3A66);
-        ctx.fill(cx0, ry + 66, cx0 + (int) (cw * Math.min(1f, charge)), ry + 71, 0xFFF2F8FF);
+        if (finished && success) ctx.fill(cx0, ry + 66, cx0 + cw, ry + 71, 0xFFF2F8FF);
 
         ctx.drawCenteredTextWithShadow(textRenderer, "Помилки: " + errors + " / " + MAX_ERRORS, rcx, ry + 82,
                 errors > 0 ? 0xFFFF8A5C : 0xFFDFF4FA);
@@ -214,10 +223,8 @@ public class SkillCheckScreen extends Screen {
         // нижня панель: клавіші
         int ky = py + 160;
         ctx.fill(px + 8, ky - 4, px + pw - 8, ky + 22, 0xFF11303D);
-        drawKey(ctx, px + 14, ky, 20, "A", aDown);
-        drawKey(ctx, px + 38, ky, 20, "D", dDown);
-        drawKey(ctx, px + 62, ky, 54, "ПРОБІЛ", spaceDown);
-        ctx.drawText(textRenderer, "Тримай пробіл, поки стрілка в секторі", px + 124, ky + 7, 0xFFB9D6E0, false);
+        drawKey(ctx, px + 14, ky, 54, "ПРОБІЛ", spaceDown);
+        ctx.drawText(textRenderer, "Натисни, коли стрілка в зеленому секторі", px + 76, ky + 7, 0xFFB9D6E0, false);
     }
 
     private void drawKey(DrawContext ctx, int x, int y, int w, String label, boolean pressed) {
@@ -239,9 +246,9 @@ public class SkillCheckScreen extends Screen {
         }
     }
 
-    /** Кут стрілки: 0 це лівий нижній край, 1 правий нижній край, 0,5 вгорі. */
+    /** Кут стрілки: p це частка оберту, 0 вгорі, далі за годинниковою стрілкою. */
     private static double angleOf(float p) {
-        return Math.toRadians(225.0 - 270.0 * p);
+        return Math.toRadians(90.0 - 360.0 * p);
     }
 
     private void drawDial(DrawContext ctx, int cx, int cy, int r, float p) {
@@ -250,8 +257,8 @@ public class SkillCheckScreen extends Screen {
         disc(ctx, cx, cy, r - 1, 0xFF0B3A4A);
 
         // зелений сектор
-        double a0 = angleOf(zoneCenter - zoneHalf);
-        double a1 = angleOf(zoneCenter + zoneHalf);
+        double a0 = angleOf(zoneCenter - ZONE_HALF);
+        double a1 = angleOf(zoneCenter + ZONE_HALF);
         for (double a = a1; a <= a0; a += 0.01) {
             for (int rr = r - 11; rr <= r - 4; rr++) {
                 dot(ctx, cx + (int) Math.round(rr * Math.cos(a)), cy - (int) Math.round(rr * Math.sin(a)), 0xFF58F08A);
@@ -259,10 +266,10 @@ public class SkillCheckScreen extends Screen {
         }
 
         // поділки
-        for (int i = 0; i <= 18; i++) {
-            double a = angleOf(i / 18f);
+        for (int i = 0; i < 24; i++) {
+            double a = angleOf(i / 24f);
             int from = r - 3;
-            int to = (i % 3 == 0) ? r - 9 : r - 6;
+            int to = (i % 6 == 0) ? r - 9 : r - 6;
             for (int rr = to; rr <= from; rr++) {
                 dot(ctx, cx + (int) Math.round(rr * Math.cos(a)), cy - (int) Math.round(rr * Math.sin(a)), 0xFFB8E8F4);
             }
@@ -270,7 +277,7 @@ public class SkillCheckScreen extends Screen {
 
         // стрілка
         double a = angleOf(p);
-        int needle = (spaceDown && !stable) ? 0xFFFF6060 : 0xFFF4FFFF;
+        int needle = (flash > 0 && !stable) ? 0xFFFF6060 : 0xFFF4FFFF;
         for (int t = 0; t <= r - 8; t++) {
             int nx = cx + (int) Math.round(t * Math.cos(a));
             int ny = cy - (int) Math.round(t * Math.sin(a));

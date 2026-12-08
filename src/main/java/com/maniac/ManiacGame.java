@@ -40,7 +40,7 @@ public final class ManiacGame {
     private static final Random RANDOM = new Random();
 
     // ---- налаштування (легко змінити) ----
-    private static final float REPAIR_RATE = 100f / (20 * 20); // % за тік: один генератор ~20 секунд (без ключа, наодинці)
+    private static final float REPAIR_RATE = 100f / (40 * 20); // % за тік: один генератор ~40 секунд (без ключа, наодинці)
     private static final int[] SKILLCHECK_AT = {25, 50, 75};    // на яких % зʼявляються перевірки
     private static final int SKILL_BAR_LEN = 20;                // довжина смужки
     private static final int SKILL_ZONE_LEN = 4;                // ширина зеленої зони
