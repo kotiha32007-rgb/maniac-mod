@@ -17,11 +17,11 @@ public class ManiacClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(MinigamePayload.ID, (payload, context) -> {
             MinecraftClient mc = context.client();
             if (payload.coil() <= 0) {
-                if (mc.currentScreen instanceof SkillCheckScreen screen) {
+                if (mc.currentScreen instanceof Minigame screen) {
                     screen.closeSilently();
                 }
-            } else if (!(mc.currentScreen instanceof SkillCheckScreen)) {
-                mc.setScreen(new SkillCheckScreen(payload.coil(), payload.total()));
+            } else if (!(mc.currentScreen instanceof Minigame)) {
+                mc.setScreen(Minigame.create(payload.coil(), payload.total()));
             }
         });
 

@@ -18,7 +18,7 @@ import java.util.Random;
  * треба натиснути пробіл, коли вона в зеленому секторі. Одне влучання запускає котушку.
  * Промах або пропущений сектор це помилка. Дві помилки, і котушка не запуститься.
  */
-public class SkillCheckScreen extends Screen {
+public class SkillCheckScreen extends Screen implements Minigame {
     private static final int MAX_ERRORS = 1;
     private static final float SPEED = 0.04f; // обертів за тік (≈1,25 с на оберт)
     private static final float ZONE_HALF = 0.045f;
@@ -57,7 +57,7 @@ public class SkillCheckScreen extends Screen {
         return false;
     }
 
-    /** Закрити без відправки результату (сервер сам скасував перевірку). */
+    @Override
     public void closeSilently() {
         silent = true;
         if (client != null) client.setScreen(null);
