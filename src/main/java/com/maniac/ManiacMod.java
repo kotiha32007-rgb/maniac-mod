@@ -1,6 +1,8 @@
 package com.maniac;
 
 import com.maniac.net.HudPayload;
+import com.maniac.net.MinigamePayload;
+import com.maniac.net.MinigameResultPayload;
 import com.maniac.net.SkillPayload;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -20,6 +22,10 @@ public class ManiacMod implements ModInitializer {
 
         PayloadTypeRegistry.playS2C().register(HudPayload.ID, HudPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(SkillPayload.ID, SkillPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(MinigamePayload.ID, MinigamePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(MinigameResultPayload.ID, MinigameResultPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(MinigameResultPayload.ID,
+                (payload, context) -> ManiacGame.minigameResult(context.player(), payload.success()));
         ServerPlayNetworking.registerGlobalReceiver(SkillPayload.ID,
                 (payload, context) -> ManiacGame.useSkill(context.player(), payload.slot()));
 

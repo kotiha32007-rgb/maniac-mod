@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import com.maniac.net.HudPayload;
+import com.maniac.net.MinigamePayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
@@ -43,7 +44,8 @@ public final class ManiacGame {
     private static final int[] SKILLCHECK_AT = {25, 50, 75};    // на яких % зʼявляються перевірки
     private static final int SKILL_BAR_LEN = 20;                // довжина смужки
     private static final int SKILL_ZONE_LEN = 4;                // ширина зеленої зони
-    private static final int SKILL_TICKS = 36;                  // час на реакцію (1,8 с)
+    private static final int SKILL_TICKS = 36;                  // (старе) час на реакцію
+    private static final int SKILL_TIMEOUT_TICKS = 20 * 30;     // скільки сервер чекає результат мінігри, 30 с
     private static final int GLOW_TICKS = 20 * 10;              // скільки підсвічується генератор після провалу
     private static final int STUN_TICKS = 20 * 5;           // оглушення маньяка ломом, 5 с
     private static final int FIST_COOLDOWN_TICKS = GameConstants.FIST_COOLDOWN_TICKS; // перезарядка кулака після влучання
@@ -486,40 +488,41 @@ public final class ManiacGame {
         sc.jumpBaseline = jumps(p);
         skillChecks.put(p.getUuid(), sc);
         checkOwner.put(gen, p.getUuid());
+        ServerPlayNetworking.send(p, new MinigamePayload(checksPassed.getOrDefault(gen, 0) + 1, SKILLCHECK_AT.length));
         p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
                 SoundCategory.PLAYERS, 1.0f, 0.6f);
     }
 
     private static void cancelSkillCheck(UUID id) {
         SkillCheck sc = skillChecks.remove(id);
-        if (sc != null) checkOwner.remove(sc.gen);
+        if (sc == null) return;
+        checkOwner.remove(sc.gen);
+        if (server != null) {
+            ServerPlayerEntity pl = server.getPlayerManager().getPlayer(id);
+            if (pl != null) ServerPlayNetworking.send(pl, new MinigamePayload(0, SKILLCHECK_AT.length));
+        }
+    }
+
+    /** Клієнт надіслав результат мінігри. */
+    public static void minigameResult(ServerPlayerEntity p, boolean success) {
+        if (!running) return;
+        SkillCheck sc = skillChecks.get(p.getUuid());
+        if (sc == null) return;
+        resolveSkillCheck(p, sc, success);
     }
 
     private static void tickSkillChecks(MinecraftServer srv, long t) {
         for (UUID id : new ArrayList<>(skillChecks.keySet())) {
             SkillCheck sc = skillChecks.get(id);
-            ServerPlayerEntity p = srv.getPlayerManager().getPlayer(id);
             if (sc == null) continue;
-            if (p == null) { cancelSkillCheck(id); continue; }
-
-            long elapsed = t - sc.start;
-            int needle = (int) (elapsed * SKILL_BAR_LEN / SKILL_TICKS);
-            if (jumps(p) > sc.jumpBaseline) {
-                boolean hit = needle >= sc.zoneStart && needle < sc.zoneStart + SKILL_ZONE_LEN;
-                resolveSkillCheck(p, sc, hit);
+            ServerPlayerEntity p = srv.getPlayerManager().getPlayer(id);
+            if (p == null) {
+                cancelSkillCheck(id);
                 continue;
             }
-            if (elapsed >= SKILL_TICKS) {
+            if (t - sc.start >= SKILL_TIMEOUT_TICKS) {
                 resolveSkillCheck(p, sc, false);
-                continue;
             }
-            StringBuilder bar = new StringBuilder("§eПРОБІЛ! ");
-            for (int i = 0; i < SKILL_BAR_LEN; i++) {
-                if (i == needle) bar.append("§c§l▌");
-                else if (i >= sc.zoneStart && i < sc.zoneStart + SKILL_ZONE_LEN) bar.append("§a█");
-                else bar.append("§8░");
-            }
-            p.sendMessage(Text.literal(bar.toString()), true);
         }
     }
 
