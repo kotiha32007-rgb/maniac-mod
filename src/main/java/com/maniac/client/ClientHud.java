@@ -4,6 +4,7 @@ import com.maniac.GameConstants;
 import com.maniac.ManiacMod;
 import com.maniac.net.HudPayload;
 import com.maniac.net.SkillPayload;
+import com.maniac.net.TrapHudPayload;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
@@ -20,6 +21,8 @@ import net.minecraft.util.Identifier;
 public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
+    private static final int[] trapIds = {-1, -1, -1};
+    private static final int[] trapCd = new int[3];
     private static int stamina = 100;
     private static int flags = 0;
 
@@ -36,7 +39,10 @@ public final class ClientHud {
     private static final Identifier[] ICONS = {
             tex("skill_fist"), tex("skill_eye"), tex("skill_run"), tex("skill_machete")
     };
-    private static final String[] LABELS = {"ЛКМ", "1", "2", "3"};
+    private static final Identifier[] TRAP_ICONS = {
+            tex("trap_0"), tex("trap_1"), tex("trap_2"), tex("trap_3"), tex("trap_4"), tex("trap_5")
+    };
+    private static final String[] LABELS = {"ЛКМ", "1", "2", "3", "4", "5", "6"};
 
     private ClientHud() {}
 
@@ -58,6 +64,15 @@ public final class ClientHud {
         flags = p.flags();
     }
 
+    public static void updateTraps(TrapHudPayload p) {
+        trapIds[0] = p.a();
+        trapIds[1] = p.b();
+        trapIds[2] = p.c();
+        trapCd[0] = p.cd1();
+        trapCd[1] = p.cd2();
+        trapCd[2] = p.cd3();
+    }
+
     public static void tick(MinecraftClient client) {
         if (client.player == null) {
             role = 0;
@@ -66,8 +81,8 @@ public final class ClientHud {
         if (client.currentScreen != null) return;
 
         if (role == 2) {
-            // Цифри 1, 2, 3 вмикають скіли маньяка замість вибору слота
-            for (int i = 0; i < 3; i++) {
+            // Цифри 1-3 вмикають скіли маньяка, 4-6 пастки, замість вибору слота
+            for (int i = 0; i < 6; i++) {
                 while (client.options.hotbarKeys[i].wasPressed()) {
                     ClientPlayNetworking.send(new SkillPayload(i));
                 }
@@ -105,7 +120,7 @@ public final class ClientHud {
     private static void drawHotbar(DrawContext ctx, MinecraftClient mc, int w, int h) {
         final int size = 32;
         final int step = 28;
-        final int count = 4;
+        final int count = role == 2 ? 7 : 4;
         int total = step * (count - 1) + size;
         int x0 = w / 2 - total / 2;
         int y0 = h - size - 4;
@@ -115,9 +130,11 @@ public final class ClientHud {
             ctx.fill(w / 2 - 93, h - 25, w / 2 + 93, h, 0xFF101014);
         }
 
-        int[] left = {fist, s1, s2, s3};
+        int[] left = {fist, s1, s2, s3, trapCd[0], trapCd[1], trapCd[2]};
         int[] max = {GameConstants.FIST_COOLDOWN_TICKS, GameConstants.SKILL_COOLDOWN[0],
-                GameConstants.SKILL_COOLDOWN[1], GameConstants.SKILL_COOLDOWN[2]};
+                GameConstants.SKILL_COOLDOWN[1], GameConstants.SKILL_COOLDOWN[2],
+                GameConstants.TRAP_COOLDOWN_TICKS, GameConstants.TRAP_COOLDOWN_TICKS,
+                GameConstants.TRAP_COOLDOWN_TICKS};
         int selectedIndex = role == 1 ? mc.player.getInventory().selectedSlot : -1;
 
         // спочатку звичайні слоти, потім вибраний (щоб біла рамка була зверху)
@@ -137,7 +154,9 @@ public final class ClientHud {
                         ctx.drawItemInSlot(mc.textRenderer, stack, ix, iy);
                     }
                 } else {
-                    ctx.drawTexture(ICONS[i], ix, iy, 0, 0, 16, 16, 16, 16);
+                    Identifier icon = i < 4 ? ICONS[i]
+                            : (trapIds[i - 4] >= 0 && trapIds[i - 4] < 6 ? TRAP_ICONS[trapIds[i - 4]] : null);
+                    if (icon != null) ctx.drawTexture(icon, ix, iy, 0, 0, 16, 16, 16, 16);
                     if (left[i] > 0) {
                         float ratio = Math.min(1.0f, left[i] / (float) max[i]);
                         ctx.fill(ix, iy, ix + 16, iy + (int) (16 * ratio), 0xB0000000);

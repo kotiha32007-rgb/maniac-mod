@@ -39,6 +39,8 @@ public class ManiacCommands {
                                 result(ctx.getSource(), ManiacGame.testBecomeManiac(ctx.getSource().getPlayerOrThrow()))))
                         .then(CommandManager.literal("survivor").executes(ctx ->
                                 result(ctx.getSource(), ManiacGame.testBecomeSurvivor(ctx.getSource().getPlayerOrThrow()))))
+                        .then(CommandManager.literal("traps").executes(ctx ->
+                                result(ctx.getSource(), TrapManager.openMenu(ctx.getSource().getPlayerOrThrow()))))
                         .then(CommandManager.literal("hit").executes(ctx ->
                                 result(ctx.getSource(), ManiacGame.testHit(ctx.getSource().getPlayerOrThrow()))))
                         .then(CommandManager.literal("down").executes(ctx ->

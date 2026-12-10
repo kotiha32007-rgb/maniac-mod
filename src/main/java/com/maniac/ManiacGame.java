@@ -158,12 +158,13 @@ public final class ManiacGame {
             if (p == chosen) {
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
                         StatusEffectInstance.INFINITE, 0, false, false));
-                p.sendMessage(Text.literal("§cТи ДЖЕЙСОН! Б'єш кулаком (ЛКМ), скіли на клавішах 1, 2, 3. Поранених піднімай ПКМ і вішай на гаки."), false);
+                p.sendMessage(Text.literal("§cТи ДЖЕЙСОН! Б'єш кулаком (ЛКМ), скіли на клавішах 1, 2, 3, пастки на 4, 5, 6. Поранених піднімай ПКМ і вішай на гаки."), false);
             } else {
                 alive.add(p.getUuid());
                 p.sendMessage(Text.literal("§aТи ВИЖИВШИЙ! Полагодь генераторів: " + generators + " і втікай через ворота."), false);
             }
         }
+        TrapManager.onManiacAssigned(chosen);
         broadcast("§eРаунд почався! Генераторів потрібно полагодити: " + generators);
         return null;
     }
@@ -269,7 +270,8 @@ public final class ManiacGame {
         p.getHungerManager().setFoodLevel(20);
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
                 StatusEffectInstance.INFINITE, 0, false, false));
-        p.sendMessage(Text.literal("§cТЕСТ: ти ДЖЕЙСОН. Кулак ЛКМ, скіли 1, 2, 3. Щоб повернутися: /maniac survivor."), false);
+        p.sendMessage(Text.literal("§cТЕСТ: ти ДЖЕЙСОН. Кулак ЛКМ, скіли 1, 2, 3, пастки 4, 5, 6. Щоб повернутися: /maniac survivor."), false);
+        TrapManager.onManiacAssigned(p);
         return null;
     }
 
@@ -329,6 +331,7 @@ public final class ManiacGame {
     }
 
     private static void reset() {
+        TrapManager.reset();
         running = false;
         testMode = false;
         maniac = null;
@@ -368,6 +371,30 @@ public final class ManiacGame {
     public static ServerPlayerEntity getManiac(MinecraftServer srv) {
         if (!running || maniac == null || srv == null) return null;
         return srv.getPlayerManager().getPlayer(maniac);
+    }
+
+    public static boolean isRunning() {
+        return running;
+    }
+
+    public static boolean isTestMode() {
+        return running && testMode;
+    }
+
+    /** Удар пастки (капкан): як звичайний удар, без маньяка. */
+    public static void trapDamage(ServerPlayerEntity victim) {
+        if (running && state(victim.getUuid()).status == Status.NORMAL) dealHit(null, victim);
+    }
+
+    /** Живі виживші, які можуть діяти (не лежать, не несуться, не висять). */
+    public static List<ServerPlayerEntity> normalSurvivors(MinecraftServer srv) {
+        List<ServerPlayerEntity> out = new ArrayList<>();
+        if (!running || srv == null) return out;
+        for (UUID id : new ArrayList<>(alive)) {
+            ServerPlayerEntity p = srv.getPlayerManager().getPlayer(id);
+            if (p != null && state(id).status == Status.NORMAL) out.add(p);
+        }
+        return out;
     }
 
     public static boolean isStunned() {
@@ -766,7 +793,11 @@ public final class ManiacGame {
     // ---------- скіли маньяка (клавіші 1, 2, 3) ----------
 
     public static void useSkill(ServerPlayerEntity p, int slot) {
-        if (!running || !isManiac(p) || slot < 0 || slot > 2) return;
+        if (!running || !isManiac(p) || slot < 0 || slot > 5) return;
+        if (slot >= 3) { // клавіші 4, 5, 6: пастки
+            TrapManager.place(p, slot - 3);
+            return;
+        }
         long t = now();
         if (t < stunUntil) {
             p.sendMessage(Text.literal("§bТи оглушений!"), true);
@@ -1071,6 +1102,7 @@ public final class ManiacGame {
         tickSkillChecks(srv, t);
         tickGlow(t);
         sendHud(srv, t);
+        TrapManager.tick(srv, t, maniacPlayer);
 
         // несений гравець лишається на плечах маньяка
         if (carrying != null) {

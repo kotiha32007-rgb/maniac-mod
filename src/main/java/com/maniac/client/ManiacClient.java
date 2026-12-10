@@ -2,6 +2,8 @@ package com.maniac.client;
 
 import com.maniac.net.HudPayload;
 import com.maniac.net.MinigamePayload;
+import com.maniac.net.TrapHudPayload;
+import com.maniac.net.TrapMenuPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -22,6 +24,15 @@ public class ManiacClient implements ClientModInitializer {
                 }
             } else if (!(mc.currentScreen instanceof Minigame)) {
                 mc.setScreen(Minigame.create(payload.coil(), payload.total()));
+            }
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(TrapHudPayload.ID,
+                (payload, context) -> ClientHud.updateTraps(payload));
+        ClientPlayNetworking.registerGlobalReceiver(TrapMenuPayload.ID, (payload, context) -> {
+            MinecraftClient mc = context.client();
+            if (!(mc.currentScreen instanceof Minigame)) {
+                mc.setScreen(new TrapSelectScreen(payload.a(), payload.b(), payload.c()));
             }
         });
 

@@ -4,6 +4,9 @@ import com.maniac.net.HudPayload;
 import com.maniac.net.MinigamePayload;
 import com.maniac.net.MinigameResultPayload;
 import com.maniac.net.SkillPayload;
+import com.maniac.net.TrapChoicePayload;
+import com.maniac.net.TrapHudPayload;
+import com.maniac.net.TrapMenuPayload;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -19,11 +22,17 @@ public class ManiacMod implements ModInitializer {
         ModItems.register();
         ManiacCommands.register();
         ManiacGame.registerEvents();
+        TrapManager.registerEvents();
 
         PayloadTypeRegistry.playS2C().register(HudPayload.ID, HudPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(SkillPayload.ID, SkillPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(MinigamePayload.ID, MinigamePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(MinigameResultPayload.ID, MinigameResultPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(TrapMenuPayload.ID, TrapMenuPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(TrapHudPayload.ID, TrapHudPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(TrapChoicePayload.ID, TrapChoicePayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(TrapChoicePayload.ID,
+                (payload, context) -> TrapManager.choose(context.player(), payload.a(), payload.b(), payload.c()));
         ServerPlayNetworking.registerGlobalReceiver(MinigameResultPayload.ID,
                 (payload, context) -> ManiacGame.minigameResult(context.player(), payload.success()));
         ServerPlayNetworking.registerGlobalReceiver(SkillPayload.ID,

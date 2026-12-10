@@ -9,6 +9,8 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
@@ -36,6 +38,17 @@ public class CrowbarItem extends Item {
             return ActionResult.SUCCESS;
         }
         return ActionResult.PASS;
+    }
+
+    /** ПКМ у повітря або по землі: зняти капкан поблизу. */
+    @Override
+    public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+        ItemStack stack = user.getStackInHand(hand);
+        if (!world.isClient && user instanceof ServerPlayerEntity sp && TrapManager.crowbarUse(sp)) {
+            stack.damage(1, user, ManiacGame.slotFor(hand));
+            return TypedActionResult.success(stack);
+        }
+        return TypedActionResult.pass(stack);
     }
 
     @Override
