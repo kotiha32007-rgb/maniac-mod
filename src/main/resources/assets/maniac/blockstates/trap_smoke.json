@@ -1,0 +1,10 @@
+{
+ "variants": {
+  "closed=false": {
+   "model": "maniac:block/trap_smoke"
+  },
+  "closed=true": {
+   "model": "maniac:block/trap_smoke"
+  }
+ }
+}

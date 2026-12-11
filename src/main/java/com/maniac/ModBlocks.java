@@ -8,6 +8,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.sound.BlockSoundGroup;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.shape.VoxelShape;
 
 public class ModBlocks {
     // Блоки не ламаються руками (strength -1), тільки через логіку мода
@@ -22,6 +23,22 @@ public class ModBlocks {
 
     public static final Block HOOK = register("hook",
             new HookBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f).sounds(BlockSoundGroup.CHAIN).nonOpaque()));
+
+    // Пастки маньяка: блоки без предметів і без колізії. Порядок збігається з TrapType.
+    public static final Block[] TRAPS = {
+            trap("trap_bear", Block.createCuboidShape(1, 0, 1, 15, 4, 15), BlockSoundGroup.CHAIN),
+            trap("trap_smoke", Block.createCuboidShape(5, 0, 5, 11, 9, 11), BlockSoundGroup.METAL),
+            trap("trap_rope", Block.createCuboidShape(5, 0, 5, 11, 16, 11), BlockSoundGroup.WOOL),
+            trap("trap_net", Block.createCuboidShape(0, 0, 0, 16, 2, 16), BlockSoundGroup.WOOL),
+            trap("trap_cans", Block.createCuboidShape(0, 0, 6, 16, 7, 10), BlockSoundGroup.METAL),
+            trap("trap_mask", Block.createCuboidShape(4, 0, 1, 12, 3, 15), BlockSoundGroup.STONE)
+    };
+
+    private static Block trap(String name, VoxelShape shape, BlockSoundGroup sound) {
+        Block block = new TrapBlock(AbstractBlock.Settings.create().strength(-1.0f, 3600000.0f)
+                .sounds(sound).nonOpaque().noCollision(), shape);
+        return Registry.register(Registries.BLOCK, Identifier.of(ManiacMod.MOD_ID, name), block);
+    }
 
     private static Block register(String name, Block block) {
         Identifier id = Identifier.of(ManiacMod.MOD_ID, name);

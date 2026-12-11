@@ -95,6 +95,7 @@ public final class ManiacGame {
     private static final Map<BlockPos, ServerWorld> glowWorld = new HashMap<>();
     private static final long[] skillReadyAt = new long[3];
     private static final Map<UUID, Long> nextWhisper = new HashMap<>();
+    private static final Map<UUID, Float> wrenchWear = new HashMap<>();
 
     /** Стан виживаючого. */
     private static final class PlayerState {
@@ -355,6 +356,7 @@ public final class ManiacGame {
         glowWorld.clear();
         Arrays.fill(skillReadyAt, 0L);
         nextWhisper.clear();
+        wrenchWear.clear();
     }
 
     // ---------- запити для предметів ----------
@@ -477,7 +479,10 @@ public final class ManiacGame {
         progress.put(key, next);
 
         if (wrench && applied > 0) {
-            int dmg = Math.round(applied);
+            // копичимо дробову частину, інакше при малих кроках округлення давало 0 і ключ майже не псувався
+            float acc = wrenchWear.getOrDefault(id, 0f) + applied;
+            int dmg = (int) acc;
+            wrenchWear.put(id, acc - dmg);
             if (dmg > 0) held.damage(dmg, p, EquipmentSlot.MAINHAND);
         }
 

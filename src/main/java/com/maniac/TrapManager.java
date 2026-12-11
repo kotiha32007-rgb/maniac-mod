@@ -4,9 +4,10 @@ import com.maniac.net.TrapHudPayload;
 import com.maniac.net.TrapMenuPayload;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -34,7 +35,6 @@ public final class TrapManager {
     private static final int UNTANGLE_TICKS = 20 * 6;    // розплутати мотузку 6 с
     private static final int CANS_MARK_TICKS = 20 * 10;  // скільки маньяк бачить місце розтяжки
     private static final int CHOOSE_WINDOW_TICKS = 20 * 60; // на вибір пасток 60 с від початку раунду
-    private static final double VISIBLE_TO_SURVIVOR = 2.0; // виживші бачать пастку лише зблизька
     private static final int INTERACT_GAP = 8;
 
     private static final int[] loadout = {-1, -1, -1};
@@ -45,6 +45,7 @@ public final class TrapManager {
     private static final List<Trap> traps = new ArrayList<>();
     private static final Map<UUID, Trap> held = new HashMap<>();        // у капкані
     private static final Map<UUID, double[]> ropes = new HashMap<>();   // повішені мотузкою: точка
+    private static final Map<UUID, BlockPos> ropeBlocks = new HashMap<>(); // блок мотузки над повішеним
     private static final Map<UUID, Untangle> untangles = new HashMap<>();
     private static final List<Cloud> clouds = new ArrayList<>();
     private static final List<Marker> markers = new ArrayList<>();
@@ -54,6 +55,7 @@ public final class TrapManager {
         ServerWorld world;
         double x, y, z;
         double ceilY;
+        BlockPos blockPos;
         boolean triggered;
         UUID victim;
         long heldUntil;
@@ -112,6 +114,13 @@ public final class TrapManager {
     }
 
     public static void reset() {
+        for (Trap tr : new ArrayList<>(traps)) removeBlock(tr.world, tr.blockPos, tr.type);
+        if (srvRef != null) {
+            for (BlockPos bp : new ArrayList<>(ropeBlocks.values())) {
+                for (ServerWorld w : srvRef.getWorlds()) removeBlock(w, bp, TrapType.ROPE);
+            }
+        }
+        ropeBlocks.clear();
         traps.clear();
         held.clear();
         ropes.clear();
@@ -161,6 +170,8 @@ public final class TrapManager {
             return;
         }
 
+        BlockPos feetPos = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        BlockPos blockPos = feetPos;
         double ceilY = 0;
         if (type == TrapType.ROPE) {
             BlockPos feet = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
@@ -169,6 +180,7 @@ public final class TrapManager {
                 BlockPos bp = feet.up(dy);
                 if (world.getBlockState(bp).isSolidBlock(world, bp)) {
                     ceilY = bp.getY();
+                    blockPos = bp.down(); // мотузка висить у блоці просто під стелею
                     found = true;
                     break;
                 }
@@ -179,7 +191,15 @@ public final class TrapManager {
             }
         }
 
+        BlockState there = world.getBlockState(blockPos);
+        if (!there.isAir() && !there.isReplaceable()) {
+            p.sendMessage(Text.literal("§cТут не можна поставити пастку."), true);
+            return;
+        }
+        world.setBlockState(blockPos, ModBlocks.TRAPS[type.ordinal()].getDefaultState());
+
         Trap tr = new Trap();
+        tr.blockPos = blockPos;
         tr.type = type;
         tr.world = world;
         tr.x = x;
@@ -198,29 +218,25 @@ public final class TrapManager {
         return new BlockPos((int) Math.floor(tr.x), (int) Math.floor(tr.y), (int) Math.floor(tr.z));
     }
 
+    /** Прибрати блок пастки, якщо там справді стоїть саме він. */
+    private static void removeBlock(ServerWorld world, BlockPos pos, TrapType type) {
+        if (world == null || pos == null) return;
+        if (world.getBlockState(pos).isOf(ModBlocks.TRAPS[type.ordinal()])) {
+            world.setBlockState(pos, Blocks.AIR.getDefaultState());
+        }
+    }
+
+    private static void dispose(Trap tr) {
+        traps.remove(tr);
+        removeBlock(tr.world, tr.blockPos, tr.type);
+    }
+
     private static boolean inTrigger(ServerPlayerEntity p, Trap tr) {
         if (p.getServerWorld() != tr.world) return false;
         double dx = p.getX() - tr.x;
         double dz = p.getZ() - tr.z;
         double dy = p.getY() - tr.y;
         return dx * dx + dz * dz <= 0.64 && dy > -0.6 && dy < 1.2;
-    }
-
-    private static ParticleEffect particleOf(TrapType type) {
-        switch (type) {
-            case BEAR:
-                return ParticleTypes.CRIT;
-            case SMOKE:
-                return ParticleTypes.SMOKE;
-            case ROPE:
-                return ParticleTypes.END_ROD;
-            case NET:
-                return ParticleTypes.CLOUD;
-            case CANS:
-                return ParticleTypes.NOTE;
-            default:
-                return ParticleTypes.SQUID_INK;
-        }
     }
 
     // ---------- спрацювання ----------
@@ -249,6 +265,10 @@ public final class TrapManager {
                     v.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST,
                             StatusEffectInstance.INFINITE, 128, false, false));
                     consumed = false;
+                    BlockState bs = w.getBlockState(tr.blockPos);
+                    if (bs.isOf(ModBlocks.TRAPS[0])) {
+                        w.setBlockState(tr.blockPos, bs.with(TrapBlock.CLOSED, true));
+                    }
                 }
                 break;
             }
@@ -267,6 +287,13 @@ public final class TrapManager {
             case ROPE: {
                 double[] spot = {tr.x, tr.ceilY - 1.9, tr.z};
                 ropes.put(v.getUuid(), spot);
+                ropeBlocks.put(v.getUuid(), tr.blockPos);
+                BlockState rs = w.getBlockState(tr.blockPos);
+                if (rs.isOf(ModBlocks.TRAPS[2])) {
+                    w.setBlockState(tr.blockPos, rs.with(TrapBlock.CLOSED, true));
+                }
+                traps.remove(tr);
+                consumed = false;
                 v.setSprinting(false);
                 v.setNoGravity(true);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,
@@ -309,12 +336,12 @@ public final class TrapManager {
                 break;
             }
         }
-        if (consumed) traps.remove(tr);
+        if (consumed) dispose(tr);
     }
 
     private static void releaseBear(UUID id, Trap tr, ServerPlayerEntity v) {
         held.remove(id);
-        traps.remove(tr);
+        if (tr != null) dispose(tr);
         if (v != null && ManiacGame.isSurvivor(v)) {
             v.removeStatusEffect(StatusEffects.SLOWNESS);
             v.removeStatusEffect(StatusEffects.JUMP_BOOST);
@@ -324,6 +351,10 @@ public final class TrapManager {
 
     private static void releaseRope(UUID id, ServerPlayerEntity v, boolean normal) {
         ropes.remove(id);
+        BlockPos rb = ropeBlocks.remove(id);
+        if (rb != null && srvRef != null) {
+            for (ServerWorld w : srvRef.getWorlds()) removeBlock(w, rb, TrapType.ROPE);
+        }
         untangles.values().removeIf(u -> u.target.equals(id));
         if (v == null) return;
         v.setNoGravity(false);
@@ -351,7 +382,7 @@ public final class TrapManager {
         if (best.victim != null && srvRef != null) {
             releaseBear(best.victim, best, srvRef.getPlayerManager().getPlayer(best.victim));
         } else {
-            traps.remove(best);
+            dispose(best);
         }
         p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ITEM_SHIELD_BREAK, SoundCategory.BLOCKS, 0.8f, 1.2f);
         p.sendMessage(Text.literal("§aКапкан знято ломом."), true);
@@ -470,24 +501,6 @@ public final class TrapManager {
             }
             if (t % 5 == 0 && maniacP != null && maniacP.getServerWorld() == m.world) {
                 m.world.spawnParticles(maniacP, ParticleTypes.END_ROD, true, m.x, m.y + 1.5, m.z, 6, 0.1, 1.5, 0.1, 0.02);
-            }
-        }
-
-        // видимість пасток: маньяк бачить усі, виживші лише зблизька
-        if (t % 10 == 0) {
-            for (Trap tr : traps) {
-                ParticleEffect pe = particleOf(tr.type);
-                double py = tr.type == TrapType.ROPE ? tr.ceilY - 0.4 : tr.y + 0.15;
-                if (maniacP != null && maniacP.getServerWorld() == tr.world
-                        && maniacP.squaredDistanceTo(tr.x, tr.y, tr.z) <= 48 * 48) {
-                    tr.world.spawnParticles(maniacP, pe, true, tr.x, py, tr.z, 3, 0.2, 0.05, 0.2, 0.0);
-                }
-                for (ServerPlayerEntity v : surv) {
-                    if (v.getServerWorld() == tr.world
-                            && v.squaredDistanceTo(tr.x, tr.y, tr.z) <= VISIBLE_TO_SURVIVOR * VISIBLE_TO_SURVIVOR) {
-                        tr.world.spawnParticles(v, pe, false, tr.x, py, tr.z, 2, 0.15, 0.05, 0.15, 0.0);
-                    }
-                }
             }
         }
 
