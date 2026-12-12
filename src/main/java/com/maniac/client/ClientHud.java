@@ -21,6 +21,9 @@ import net.minecraft.util.Identifier;
 public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
+    private static int scareTicks = 0;
+    private static int scareTotal = 1;
+    private static final java.util.Random SCARE_RANDOM = new java.util.Random();
     private static final int[] trapIds = {-1, -1, -1};
     private static final int[] trapCd = new int[3];
     private static int stamina = 100;
@@ -29,6 +32,7 @@ public final class ClientHud {
     /** Чи сховала вставка стандартний хотбар у цьому кадрі. */
     public static boolean hotbarHidden = false;
 
+    private static final Identifier T_SCARE = tex("jumpscare_mask");
     private static final Identifier T_SLOT = tex("slot");
     private static final Identifier T_SEL = tex("slot_sel");
     private static final Identifier T_EMBLEM = tex("hud_emblem");
@@ -64,6 +68,26 @@ public final class ClientHud {
         flags = p.flags();
     }
 
+    public static void jumpscare(int ticks) {
+        scareTicks = ticks;
+        scareTotal = Math.max(1, ticks);
+    }
+
+    private static void drawJumpscare(DrawContext ctx, int w, int h) {
+        float life = scareTicks / (float) scareTotal;      // 1 -> 0
+        float alpha = Math.min(1f, life * 2.5f);           // швидко гасне наприкінці
+        ctx.fill(0, 0, w, h, ((int) (alpha * 235) << 24) | 0x000000);
+        int mh = (int) (h * (1.0f + 0.25f * (1f - life))); // маска наближається
+        int mw = mh * 96 / 128;
+        int jx = SCARE_RANDOM.nextInt(7) - 3;
+        int jy = SCARE_RANDOM.nextInt(7) - 3;
+        int x = w / 2 - mw / 2 + jx;
+        int y = h / 2 - mh / 2 + jy;
+        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        ctx.drawTexture(T_SCARE, x, y, mw, mh, 0, 0, 96, 128, 96, 128);
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+    }
+
     public static void updateTraps(TrapHudPayload p) {
         trapIds[0] = p.a();
         trapIds[1] = p.b();
@@ -74,6 +98,7 @@ public final class ClientHud {
     }
 
     public static void tick(MinecraftClient client) {
+        if (scareTicks > 0) scareTicks--;
         if (client.player == null) {
             role = 0;
             return;
@@ -111,6 +136,9 @@ public final class ClientHud {
         drawHotbar(ctx, mc, w, h);
         if (role == 1) {
             drawVitals(ctx, mc, h);
+        }
+        if (scareTicks > 0) {
+            drawJumpscare(ctx, w, h);
         }
         hotbarHidden = false;
     }

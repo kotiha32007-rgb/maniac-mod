@@ -1,5 +1,6 @@
 package com.maniac;
 
+import com.maniac.net.JumpscarePayload;
 import com.maniac.net.TrapHudPayload;
 import com.maniac.net.TrapMenuPayload;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -31,7 +32,7 @@ public final class TrapManager {
     private static final int SMOKE_TICKS = 20 * 8;       // дим 8 с
     private static final double SMOKE_RADIUS = 5.0;
     private static final int NET_TICKS = 20 * 5;         // сітка 5 с
-    private static final int MASK_TICKS = 20 * 2;        // маска 2 с
+    private static final int MASK_TICKS = 20 * 4;        // маска 4 с
     private static final int UNTANGLE_TICKS = 20 * 6;    // розплутати мотузку 6 с
     private static final int CANS_MARK_TICKS = 20 * 10;  // скільки маньяк бачить місце розтяжки
     private static final int CHOOSE_WINDOW_TICKS = 20 * 60; // на вибір пасток 60 с від початку раунду
@@ -176,7 +177,7 @@ public final class TrapManager {
         if (type == TrapType.ROPE) {
             BlockPos feet = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
             boolean found = false;
-            for (int dy = 2; dy <= 4; dy++) {
+            for (int dy = 2; dy <= 6; dy++) {
                 BlockPos bp = feet.up(dy);
                 if (world.getBlockState(bp).isSolidBlock(world, bp)) {
                     ceilY = bp.getY();
@@ -186,7 +187,7 @@ public final class TrapManager {
                 }
             }
             if (!found) {
-                p.sendMessage(Text.literal("§cМотузку можна ставити лише під стелею (2-4 блоки над підлогою)."), true);
+                p.sendMessage(Text.literal("§cМотузку можна ставити лише під стелею (2-6 блоків над підлогою). Над тобою такої стелі нема."), true);
                 return;
             }
         }
@@ -285,7 +286,7 @@ public final class TrapManager {
                 break;
             }
             case ROPE: {
-                double[] spot = {tr.x, tr.ceilY - 1.9, tr.z};
+                double[] spot = {tr.x, Math.min(tr.ceilY - 1.9, tr.y + 2.2), tr.z};
                 ropes.put(v.getUuid(), spot);
                 ropeBlocks.put(v.getUuid(), tr.blockPos);
                 BlockState rs = w.getBlockState(tr.blockPos);
@@ -333,6 +334,8 @@ public final class TrapManager {
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, MASK_TICKS, 0, false, false));
                 w.playSound(null, bp, SoundEvents.ENTITY_ENDERMAN_STARE, SoundCategory.BLOCKS, 0.8f, 0.6f);
                 v.sendMessage(Text.literal("§8Маска темряви!"), true);
+                ServerPlayNetworking.send(v, new JumpscarePayload(30));
+                v.playSoundToPlayer(SoundEvents.ENTITY_GHAST_SCREAM, SoundCategory.MASTER, 1.5f, 0.6f);
                 break;
             }
         }
