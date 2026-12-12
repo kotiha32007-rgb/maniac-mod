@@ -1,6 +1,7 @@
 package com.maniac.client;
 
 import com.maniac.net.HudPayload;
+import com.maniac.net.HangPayload;
 import com.maniac.net.JumpscarePayload;
 import com.maniac.net.MinigamePayload;
 import com.maniac.net.TrapHudPayload;
@@ -28,6 +29,8 @@ public class ManiacClient implements ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(HangPayload.ID,
+                (payload, context) -> ClientHud.setHanging(payload.id(), payload.on()));
         ClientPlayNetworking.registerGlobalReceiver(JumpscarePayload.ID,
                 (payload, context) -> ClientHud.jumpscare(payload.ticks()));
         ClientPlayNetworking.registerGlobalReceiver(TrapHudPayload.ID,

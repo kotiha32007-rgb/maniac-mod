@@ -1,5 +1,6 @@
 package com.maniac;
 
+import com.maniac.net.HangPayload;
 import com.maniac.net.JumpscarePayload;
 import com.maniac.net.TrapHudPayload;
 import com.maniac.net.TrapMenuPayload;
@@ -46,7 +47,7 @@ public final class TrapManager {
     private static final List<Trap> traps = new ArrayList<>();
     private static final Map<UUID, Trap> held = new HashMap<>();        // у капкані
     private static final Map<UUID, double[]> ropes = new HashMap<>();   // повішені мотузкою: точка
-    private static final Map<UUID, BlockPos> ropeBlocks = new HashMap<>(); // блок мотузки над повішеним
+    private static final Map<UUID, List<BlockPos>> ropeColumns = new HashMap<>(); // блоки троса над повішеним
     private static final Map<UUID, Untangle> untangles = new HashMap<>();
     private static final List<Cloud> clouds = new ArrayList<>();
     private static final List<Marker> markers = new ArrayList<>();
@@ -117,11 +118,12 @@ public final class TrapManager {
     public static void reset() {
         for (Trap tr : new ArrayList<>(traps)) removeBlock(tr.world, tr.blockPos, tr.type);
         if (srvRef != null) {
-            for (BlockPos bp : new ArrayList<>(ropeBlocks.values())) {
-                for (ServerWorld w : srvRef.getWorlds()) removeBlock(w, bp, TrapType.ROPE);
+            for (UUID id : new ArrayList<>(ropes.keySet())) {
+                removeColumn(id);
+                broadcastHang(id, false);
             }
         }
-        ropeBlocks.clear();
+        ropeColumns.clear();
         traps.clear();
         held.clear();
         ropes.clear();
@@ -174,23 +176,6 @@ public final class TrapManager {
         BlockPos feetPos = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
         BlockPos blockPos = feetPos;
         double ceilY = 0;
-        if (type == TrapType.ROPE) {
-            BlockPos feet = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
-            boolean found = false;
-            for (int dy = 2; dy <= 6; dy++) {
-                BlockPos bp = feet.up(dy);
-                if (world.getBlockState(bp).isSolidBlock(world, bp)) {
-                    ceilY = bp.getY();
-                    blockPos = bp.down(); // мотузка висить у блоці просто під стелею
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
-                p.sendMessage(Text.literal("§cМотузку можна ставити лише під стелею (2-6 блоків над підлогою). Над тобою такої стелі нема."), true);
-                return;
-            }
-        }
 
         BlockState there = world.getBlockState(blockPos);
         if (!there.isAir() && !there.isReplaceable()) {
@@ -224,6 +209,27 @@ public final class TrapManager {
         if (world == null || pos == null) return;
         if (world.getBlockState(pos).isOf(ModBlocks.TRAPS[type.ordinal()])) {
             world.setBlockState(pos, Blocks.AIR.getDefaultState());
+        }
+    }
+
+    /** Прибрати трос, що тягнеться вгору від повішеного гравця. */
+    private static void removeColumn(UUID id) {
+        List<BlockPos> col = ropeColumns.remove(id);
+        if (col == null || srvRef == null) return;
+        for (BlockPos cp : col) {
+            for (ServerWorld w : srvRef.getWorlds()) {
+                if (w.getBlockState(cp).isOf(ModBlocks.TRAPS[6])) {
+                    w.setBlockState(cp, Blocks.AIR.getDefaultState());
+                }
+            }
+        }
+    }
+
+    /** Сказати всім клієнтам, що гравця треба малювати догори ногами (on) або ні. */
+    private static void broadcastHang(UUID id, boolean on) {
+        if (srvRef == null) return;
+        for (ServerPlayerEntity pl : srvRef.getPlayerManager().getPlayerList()) {
+            ServerPlayNetworking.send(pl, new HangPayload(id, on));
         }
     }
 
@@ -286,13 +292,23 @@ public final class TrapManager {
                 break;
             }
             case ROPE: {
-                double[] spot = {tr.x, Math.min(tr.ceilY - 1.9, tr.y + 2.2), tr.z};
+                // петля на землі хапає за ногу й підтягує вгору: гравець висить головою вниз
+                double[] spot = {tr.x, tr.y + 1.0, tr.z};
                 ropes.put(v.getUuid(), spot);
-                ropeBlocks.put(v.getUuid(), tr.blockPos);
-                BlockState rs = w.getBlockState(tr.blockPos);
-                if (rs.isOf(ModBlocks.TRAPS[2])) {
-                    w.setBlockState(tr.blockPos, rs.with(TrapBlock.CLOSED, true));
+                removeBlock(w, tr.blockPos, TrapType.ROPE);
+                List<BlockPos> col = new ArrayList<>();
+                for (int k = 2; k <= 3; k++) {
+                    BlockPos cp = tr.blockPos.up(k);
+                    BlockState cs = w.getBlockState(cp);
+                    if (cs.isAir() || cs.isReplaceable()) {
+                        BlockState ns = ModBlocks.TRAPS[6].getDefaultState();
+                        if (k == 3) ns = ns.with(TrapBlock.CLOSED, true);
+                        w.setBlockState(cp, ns);
+                        col.add(cp);
+                    }
                 }
+                ropeColumns.put(v.getUuid(), col);
+                broadcastHang(v.getUuid(), true);
                 traps.remove(tr);
                 consumed = false;
                 v.setSprinting(false);
@@ -305,7 +321,7 @@ public final class TrapManager {
                         StatusEffectInstance.INFINITE, 0, false, false));
                 v.networkHandler.requestTeleport(spot[0], spot[1], spot[2], v.getYaw(), v.getPitch());
                 w.playSound(null, bp, SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 1.0f, 0.6f);
-                v.sendMessage(Text.literal("§cТи заплутався в мотузці! Нехай напарник розплутає (ПКМ 6 с)."), false);
+                v.sendMessage(Text.literal("§cПетля схопила тебе за ногу! Нехай напарник розплутає (ПКМ 6 с)."), false);
                 break;
             }
             case NET: {
@@ -354,10 +370,8 @@ public final class TrapManager {
 
     private static void releaseRope(UUID id, ServerPlayerEntity v, boolean normal) {
         ropes.remove(id);
-        BlockPos rb = ropeBlocks.remove(id);
-        if (rb != null && srvRef != null) {
-            for (ServerWorld w : srvRef.getWorlds()) removeBlock(w, rb, TrapType.ROPE);
-        }
+        removeColumn(id);
+        broadcastHang(id, false);
         untangles.values().removeIf(u -> u.target.equals(id));
         if (v == null) return;
         v.setNoGravity(false);

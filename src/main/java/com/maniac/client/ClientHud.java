@@ -21,6 +21,7 @@ import net.minecraft.util.Identifier;
 public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
+    private static final java.util.Set<java.util.UUID> HANGING = new java.util.HashSet<>();
     private static int scareTicks = 0;
     private static int scareTotal = 1;
     private static final java.util.Random SCARE_RANDOM = new java.util.Random();
@@ -66,6 +67,15 @@ public final class ClientHud {
         s3 = p.s3();
         stamina = p.stamina();
         flags = p.flags();
+    }
+
+    public static void setHanging(java.util.UUID id, boolean on) {
+        if (on) HANGING.add(id);
+        else HANGING.remove(id);
+    }
+
+    public static boolean isHanging(java.util.UUID id) {
+        return HANGING.contains(id);
     }
 
     public static void jumpscare(int ticks) {
