@@ -17,6 +17,9 @@ public class ModItems {
     public static final Item SHIELD = register("shield", new Item(new Item.Settings().maxDamage(3)));
     public static final Item ENERGY_DRINK = register("energy_drink", new EnergyDrinkItem(new Item.Settings().maxCount(1)));
 
+    // Ножиці: самому зрізати петлю-мотузку (утримувати ПКМ 4 с) або перерізати розтяжку з бляшанками; 3 використання
+    public static final Item SCISSORS = register("scissors", new ScissorsItem(new Item.Settings().maxDamage(3)));
+
     private static Item register(String name, Item item) {
         return Registry.register(Registries.ITEM, Identifier.of(ManiacMod.MOD_ID, name), item);
     }

@@ -54,7 +54,8 @@ public class ManiacCommands {
                             ServerPlayerEntity p = ctx.getSource().getPlayerOrThrow();
                             Item[] items = {
                                     ModItems.CROWBAR, ModItems.FLASHLIGHT, ModItems.MEDKIT, ModItems.BANDAGE,
-                                    ModItems.WRENCH, ModItems.ADRENALINE, ModItems.SHIELD, ModItems.ENERGY_DRINK
+                                    ModItems.WRENCH, ModItems.ADRENALINE, ModItems.SHIELD, ModItems.ENERGY_DRINK,
+                                    ModItems.SCISSORS
                             };
                             for (Item item : items) {
                                 p.giveItemStack(new ItemStack(item));

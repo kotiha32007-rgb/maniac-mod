@@ -1,0 +1,213 @@
+{
+ "parent": "minecraft:block/block",
+ "textures": {
+  "p": "maniac:block/palette",
+  "particle": "maniac:block/palette"
+ },
+ "elements": [
+  {
+   "from": [
+    7.4,
+    0,
+    7.4
+   ],
+   "to": [
+    8.6,
+    16,
+    8.6
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    },
+    "south": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    },
+    "east": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    },
+    "west": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    },
+    "up": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    },
+    "down": {
+     "uv": [
+      9,
+      13,
+      11,
+      15
+     ],
+     "texture": "#p"
+    }
+   }
+  },
+  {
+   "from": [
+    7.1,
+    4,
+    7.1
+   ],
+   "to": [
+    8.9,
+    5.2,
+    8.9
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "south": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "east": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "west": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "up": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "down": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    }
+   }
+  },
+  {
+   "from": [
+    7.1,
+    10,
+    7.1
+   ],
+   "to": [
+    8.9,
+    11.2,
+    8.9
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "south": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "east": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "west": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "up": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    },
+    "down": {
+     "uv": [
+      5,
+      9,
+      7,
+      11
+     ],
+     "texture": "#p"
+    }
+   }
+  }
+ ]
+}

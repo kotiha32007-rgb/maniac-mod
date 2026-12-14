@@ -382,6 +382,37 @@ public final class TrapManager {
         }
     }
 
+    public static boolean isRoped(ServerPlayerEntity p) {
+        return ropes.containsKey(p.getUuid());
+    }
+
+    /** Ножиці: гравець сам зрізав петлю-мотузку. */
+    public static void cutSelf(ServerPlayerEntity p) {
+        if (!ropes.containsKey(p.getUuid())) return;
+        releaseRope(p.getUuid(), p, true);
+        p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        p.sendMessage(Text.literal("§aТи зрізав мотузку й упав."), true);
+    }
+
+    /** Ножиці: перерізати розтяжку з бляшанками поблизу. */
+    public static boolean scissorsCans(ServerPlayerEntity p) {
+        Trap best = null;
+        double bestD = 9.0;
+        for (Trap tr : traps) {
+            if (tr.type != TrapType.CANS || tr.world != p.getServerWorld() || tr.triggered) continue;
+            double d = p.squaredDistanceTo(tr.x, tr.y, tr.z);
+            if (d < bestD) {
+                bestD = d;
+                best = tr;
+            }
+        }
+        if (best == null) return false;
+        dispose(best);
+        p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        p.sendMessage(Text.literal("§aРозтяжку перерізано."), true);
+        return true;
+    }
+
     /** ПКМ ломом: знімає капкан поблизу (разом із тим, хто в ньому). Повертає true, якщо щось зроблено. */
     public static boolean crowbarUse(ServerPlayerEntity p) {
         if (!ManiacGame.isSurvivor(p)) return false;
