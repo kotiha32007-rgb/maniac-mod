@@ -32,9 +32,7 @@ public class ModBlocks {
             trap("trap_net", Block.createCuboidShape(0, 0, 0, 16, 2, 16), BlockSoundGroup.WOOL),
             trap("trap_glass", Block.createCuboidShape(2, 0, 2, 14, 2, 14), BlockSoundGroup.GLASS),
             trap("trap_mask", Block.createCuboidShape(4, 0, 1, 12, 3, 15), BlockSoundGroup.STONE),
-            trap("trap_rope_line", Block.createCuboidShape(6, 0, 6, 10, 16, 10), BlockSoundGroup.WOOL),
-            trap("trap_wire_x", Block.createCuboidShape(0, 4, 6, 16, 8, 10), BlockSoundGroup.METAL),
-            trap("trap_wire_z", Block.createCuboidShape(6, 4, 0, 10, 8, 16), BlockSoundGroup.METAL)
+            trap("trap_rope_line", Block.createCuboidShape(6, 0, 6, 10, 16, 10), BlockSoundGroup.WOOL),    
     };
 
     private static Block trap(String name, VoxelShape shape, BlockSoundGroup sound) {

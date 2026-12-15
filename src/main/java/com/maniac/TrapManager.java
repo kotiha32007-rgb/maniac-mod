@@ -9,6 +9,10 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.StringNbtReader;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.particle.ParticleTypes;
@@ -66,7 +70,7 @@ public final class TrapManager {
         long heldUntil;
         BlockPos posB;
         List<BlockPos> wire = new ArrayList<>();
-        boolean axisX;
+        List<Entity> wireEnts = new ArrayList<>();
     }
 
     private static final class Shock { Trap trap; int ticks; long last; }
@@ -222,7 +226,7 @@ public final class TrapManager {
             pendingA = here;
             pendingWorld = world;
             p.sendMessage(Text.literal("§eТочка 1 задана. Піди на інший кінець (до " + ELECTRIC_MAX_LEN
-                    + " блоків, по прямій) і натисни ще раз."), true);
+                    + " блоків, під будь-яким кутом) і натисни ще раз."), true);
             return;
         }
         BlockPos a = pendingA;
@@ -234,42 +238,43 @@ public final class TrapManager {
         }
         int dx = here.getX() - a.getX();
         int dz = here.getZ() - a.getZ();
-        if (here.getY() != a.getY() || (dx != 0 && dz != 0)) {
-            p.sendMessage(Text.literal("§cОбидві точки мають бути на одній прямій (по X або по Z) і на одному рівні."), true);
+        double dist = Math.sqrt((double) dx * dx + (double) dz * dz);
+        if (here.getY() != a.getY()) {
+            p.sendMessage(Text.literal("§cОбидві точки мають бути на одному рівні."), true);
             return;
         }
-        int len = Math.abs(dx) + Math.abs(dz);
-        if (len < 2 || len > ELECTRIC_MAX_LEN) {
-            p.sendMessage(Text.literal("§cВідстань між точками від 2 до " + ELECTRIC_MAX_LEN + " блоків (зараз " + len + ")."), true);
+        if (dist < 2.0 || dist > ELECTRIC_MAX_LEN) {
+            p.sendMessage(Text.literal("§cВідстань між точками від 2 до " + ELECTRIC_MAX_LEN + " блоків (зараз "
+                    + String.format(Locale.ROOT, "%.1f", dist) + ")."), true);
             return;
         }
-        boolean axisX = dx != 0;
-        int sx = Integer.signum(dx);
-        int sz = Integer.signum(dz);
-        List<BlockPos> wire = new ArrayList<>();
-        for (int i = 1; i < len; i++) wire.add(a.add(sx * i, 0, sz * i));
-        List<BlockPos> all = new ArrayList<>(wire);
-        all.add(a);
-        all.add(here);
-        for (BlockPos bp : all) {
+        // уздовж дроту не має бути твердих блоків (будь-який кут)
+        int steps = (int) Math.ceil(dist * 2);
+        for (int i = 0; i <= steps; i++) {
+            double f = i / (double) steps;
+            BlockPos bp = BlockPos.ofFloored(a.getX() + 0.5 + dx * f, a.getY() + 0.35, a.getZ() + 0.5 + dz * f);
+            BlockState bs = world.getBlockState(bp);
+            if (!bs.isAir() && !bs.isReplaceable() && !bs.getBlock().equals(ModBlocks.TRAPS[1])) {
+                p.sendMessage(Text.literal("§cНа шляху дроту є блок, дріт не можна натягнути."), true);
+                return;
+            }
+        }
+        for (BlockPos bp : new BlockPos[]{a, here}) {
             BlockState bs = world.getBlockState(bp);
             if (!bs.isAir() && !bs.isReplaceable()) {
-                p.sendMessage(Text.literal("§cНа шляху дроту є блок, дріт не можна натягнути."), true);
+                p.sendMessage(Text.literal("§cТут зайнято, стовпчик не поставити."), true);
                 return;
             }
         }
         world.setBlockState(a, ModBlocks.TRAPS[TrapType.ELECTRIC.ordinal()].getDefaultState());
         world.setBlockState(here, ModBlocks.TRAPS[TrapType.ELECTRIC.ordinal()].getDefaultState());
-        for (BlockPos bp : wire) {
-            world.setBlockState(bp, ModBlocks.TRAPS[axisX ? 7 : 8].getDefaultState());
-        }
         Trap tr = new Trap();
         tr.type = TrapType.ELECTRIC;
         tr.world = world;
         tr.blockPos = a;
         tr.posB = here;
-        tr.wire = wire;
-        tr.axisX = axisX;
+        Entity we = spawnWire(world, a, here, "minecraft:light_gray_concrete", 0.04f, false);
+        if (we != null) tr.wireEnts.add(we);
         tr.x = a.getX() + 0.5;
         tr.y = a.getY();
         tr.z = a.getZ() + 0.5;
@@ -282,13 +287,53 @@ public final class TrapManager {
     }
 
     private static List<BlockPos> electricBlocks(Trap tr) {
-        List<BlockPos> l = new ArrayList<>(tr.wire);
+        List<BlockPos> l = new ArrayList<>();
         l.add(tr.blockPos);
         l.add(tr.posB);
         return l;
     }
 
+    /** Дріт під будь-яким кутом: тонкий блок-дисплей (його малює ванільний клієнт, без коду на клієнті). */
+    private static Entity spawnWire(ServerWorld world, BlockPos a, BlockPos b, String block, float thick, boolean glow) {
+        try {
+            double dx = b.getX() - a.getX();
+            double dz = b.getZ() - a.getZ();
+            double len = Math.sqrt(dx * dx + dz * dz);
+            double th = Math.atan2(-dz, dx);                 // повертає вісь X дроту на напрям a -> b
+            double qy = Math.sin(th / 2), qw = Math.cos(th / 2);
+            double cos = Math.cos(th), sin = Math.sin(th);
+            // центр блока-дисплея (len/2, t/2, t/2) має опинитися в середині дроту
+            double lx = len / 2, lz = thick / 2;
+            double tx = -(lx * cos + lz * sin);
+            double ty = -thick / 2;
+            double tz = -(-lx * sin + lz * cos);
+            double mx = (a.getX() + b.getX()) / 2.0 + 0.5;
+            double my = a.getY() + 0.35;
+            double mz = (a.getZ() + b.getZ()) / 2.0 + 0.5;
+            String snbt = String.format(Locale.ROOT,
+                    "{Pos:[%fd,%fd,%fd],Tags:[\"maniac_wire\"],block_state:{Name:\"%s\"},"
+                            + "transformation:{left_rotation:[0f,%ff,0f,%ff],right_rotation:[0f,0f,0f,1f],"
+                            + "scale:[%ff,%ff,%ff],translation:[%ff,%ff,%ff]},"
+                            + "brightness:{sky:15,block:15},view_range:2.0f%s}",
+                    mx, my, mz, block, qy, qw, len, thick, thick, tx, ty, tz,
+                    glow ? ",Glowing:1b,glow_color_override:16776960" : "");
+            NbtCompound nbt = StringNbtReader.parse(snbt);
+            Entity e = EntityType.BLOCK_DISPLAY.create(world);
+            if (e == null) return null;
+            e.readNbt(nbt);
+            world.spawnEntity(e);
+            return e;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     private static void setElectricOn(Trap tr, boolean on) {
+        for (Entity e : tr.wireEnts) e.discard();
+        tr.wireEnts.clear();
+        Entity we = spawnWire(tr.world, tr.blockPos, tr.posB,
+                on ? "minecraft:yellow_concrete" : "minecraft:light_gray_concrete", on ? 0.1f : 0.04f, on);
+        if (we != null) tr.wireEnts.add(we);
         for (BlockPos bp : electricBlocks(tr)) {
             BlockState bs = tr.world.getBlockState(bp);
             if (bs.getBlock() instanceof TrapBlock) {
@@ -300,6 +345,8 @@ public final class TrapManager {
     /** Прибрати всі блоки пастки (для електричної: два стовпчики й дріт). */
     private static void clearBlocks(Trap tr) {
         if (tr.type == TrapType.ELECTRIC) {
+            for (Entity e : tr.wireEnts) e.discard();
+            tr.wireEnts.clear();
             for (BlockPos bp : electricBlocks(tr)) {
                 if (tr.world.getBlockState(bp).getBlock() instanceof TrapBlock) {
                     tr.world.setBlockState(bp, Blocks.AIR.getDefaultState());
@@ -311,7 +358,19 @@ public final class TrapManager {
     }
 
     private static boolean inWire(ServerPlayerEntity p, Trap tr) {
-        return p.getServerWorld() == tr.world && tr.wire.contains(p.getBlockPos());
+        if (p.getServerWorld() != tr.world) return false;
+        double dy = p.getY() - tr.blockPos.getY();
+        if (dy < -0.5 || dy > 1.0) return false;
+        double ax = tr.blockPos.getX() + 0.5, az = tr.blockPos.getZ() + 0.5;
+        double vx = tr.posB.getX() - tr.blockPos.getX(), vz = tr.posB.getZ() - tr.blockPos.getZ();
+        double len2 = vx * vx + vz * vz;
+        if (len2 == 0) return false;
+        double u = ((p.getX() - ax) * vx + (p.getZ() - az) * vz) / len2;
+        double edge = 0.5 / Math.sqrt(len2);              // біля самих стовпчиків не спрацьовує
+        if (u < edge || u > 1 - edge) return false;
+        double cx = ax + vx * u - p.getX();
+        double cz = az + vz * u - p.getZ();
+        return cx * cx + cz * cz <= 0.25;                  // до 0.5 блока від дроту
     }
 
     /** Звільнити гравця від струму й прибрати розтяжку. */
