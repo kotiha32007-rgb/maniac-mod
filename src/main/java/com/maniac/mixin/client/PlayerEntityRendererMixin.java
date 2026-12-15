@@ -44,7 +44,7 @@ public class PlayerEntityRendererMixin {
             at = @At("TAIL"), require = 0)
     private void maniac$jasonScale(AbstractClientPlayerEntity player, MatrixStack matrices, float amount, CallbackInfo ci) {
         if (ClientHud.isJason(player.getUuid())) {
-            matrices.scale(1.12f, 1.12f, 1.12f);
+            matrices.scale(1.45f, 1.6f, 1.45f);   // ванільна поза: теж ~3 блоки
         }
     }
 }

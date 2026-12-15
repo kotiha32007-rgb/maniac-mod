@@ -24,10 +24,15 @@ import net.minecraft.util.math.RotationAxis;
  * Текстура: textures/entity/jason.png (64x64, мачете в зоні x 56..64).
  */
 public final class JasonModel {
-    /** Загальний масштаб (0.9375 це ванільний масштаб гравця). Змінюй тут, якщо Джейсон завеликий. */
-    private static final float SCALE = 0.9375f * 1.1f;
-    /** Нахил тулуба вперед (горб), радіани. */
-    private static final float LEAN = 0.24f;
+    /**
+     * Розмір моделі. Без масштабу модель заввишки ~32.4 пікселя (2.03 блока), тому
+     * SCALE_Y 1.48 дає РІВНО ~3 блоки. SCALE_XZ це ширина й товщина (1.25 = кремезний, не ходяча жердина).
+     * Хітбокс гравця при цьому лишається ванільним (1.8 блока).
+     */
+    public static final float SCALE_Y = 1.48f;
+    private static final float SCALE_XZ = 1.25f;
+    /** Нахил тулуба вперед (легкий горб), радіани. */
+    private static final float LEAN = 0.16f;
     private static final float RAD = (float) (Math.PI / 180.0);
 
     private static JasonModel model;
@@ -81,18 +86,18 @@ public final class JasonModel {
 
         // руки: основа + рукав куртки; права тримає мачете
         ModelPartData armR = torso.addChild("arm_r", ModelPartBuilder.create()
-                        .uv(40, 16).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.4f))
-                        .uv(40, 32).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.7f)),
-                ModelTransform.pivot(-7.4f, -9.5f, 0.0f));
+                        .uv(40, 16).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.3f))
+                        .uv(40, 32).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.6f)),
+                ModelTransform.pivot(-7.2f, -9.5f, 0.0f));
         torso.addChild("arm_l", ModelPartBuilder.create()
-                        .uv(32, 48).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.4f))
-                        .uv(48, 48).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.7f)),
-                ModelTransform.pivot(7.4f, -9.5f, 0.0f));
+                        .uv(32, 48).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.3f))
+                        .uv(48, 48).cuboid(-2.0f, -2.0f, -2.0f, 4.0f, 12.0f, 4.0f, new Dilation(0.6f)),
+                ModelTransform.pivot(7.2f, -9.5f, 0.0f));
 
         // мачете: руків'я 2x5x2 (uv 56,34) і клинок 1x14x3 (uv 56,16), у кисті, нахилене вперед
         armR.addChild("machete", ModelPartBuilder.create()
                         .uv(56, 34).cuboid(-1.0f, -2.0f, -1.0f, 2.0f, 5.0f, 2.0f)
-                        .uv(56, 16).cuboid(-0.5f, 3.0f, -1.5f, 1.0f, 14.0f, 3.0f),
+                        .uv(56, 16).cuboid(-0.5f, 3.0f, -1.5f, 1.0f, 14.0f, 3.0f, new Dilation(0.35f)),
                 ModelTransform.of(0.0f, 8.5f, 0.0f, -0.5f, 0.0f, 0.0f));
 
         return TexturedModelData.of(data, 64, 64);
@@ -147,7 +152,7 @@ public final class JasonModel {
 
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - bodyYaw));
             matrices.scale(-1.0f, -1.0f, 1.0f);
-            matrices.scale(SCALE, SCALE, SCALE);
+            matrices.scale(SCALE_XZ, SCALE_Y, SCALE_XZ);
             matrices.translate(0.0f, -1.501f, 0.0f);
 
             model.pose(limbPos, limbSpeed, age, netHeadYaw, pitch, swing);
