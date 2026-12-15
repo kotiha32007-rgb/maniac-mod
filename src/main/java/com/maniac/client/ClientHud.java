@@ -3,6 +3,7 @@ package com.maniac.client;
 import com.maniac.GameConstants;
 import com.maniac.ManiacMod;
 import com.maniac.net.HudPayload;
+import com.maniac.net.HoldPayload;
 import com.maniac.net.SkillPayload;
 import com.maniac.net.TrapHudPayload;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -22,6 +23,7 @@ public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
     private static final java.util.Set<java.util.UUID> HANGING = new java.util.HashSet<>();
+    private static boolean shocked = false;
     private static int scareTicks = 0;
     private static int scareTotal = 1;
     private static final java.util.Random SCARE_RANDOM = new java.util.Random();
@@ -69,6 +71,10 @@ public final class ClientHud {
         flags = p.flags();
     }
 
+    public static void setShocked(boolean on) {
+        shocked = on;
+    }
+
     public static void setHanging(java.util.UUID id, boolean on) {
         if (on) HANGING.add(id);
         else HANGING.remove(id);
@@ -109,6 +115,11 @@ public final class ClientHud {
 
     public static void tick(MinecraftClient client) {
         if (scareTicks > 0) scareTicks--;
+        if (client.player == null) {
+            shocked = false;
+        } else if (shocked && client.currentScreen == null && client.options.useKey.isPressed()) {
+            ClientPlayNetworking.send(new HoldPayload(0)); // тримає ПКМ під струмом: сервер рахує 6 с
+        }
         if (client.player == null) {
             role = 0;
             return;

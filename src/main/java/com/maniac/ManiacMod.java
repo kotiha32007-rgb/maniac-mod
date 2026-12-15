@@ -1,6 +1,8 @@
 package com.maniac;
 
 import com.maniac.net.HangPayload;
+import com.maniac.net.HoldPayload;
+import com.maniac.net.TrapStatePayload;
 import com.maniac.net.HudPayload;
 import com.maniac.net.JumpscarePayload;
 import com.maniac.net.MinigamePayload;
@@ -30,6 +32,10 @@ public class ManiacMod implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(SkillPayload.ID, SkillPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(MinigamePayload.ID, MinigamePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(MinigameResultPayload.ID, MinigameResultPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(TrapStatePayload.ID, TrapStatePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(HoldPayload.ID, HoldPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(HoldPayload.ID,
+                (payload, context) -> TrapManager.onHold(context.player()));
         PayloadTypeRegistry.playS2C().register(HangPayload.ID, HangPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(JumpscarePayload.ID, JumpscarePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TrapMenuPayload.ID, TrapMenuPayload.CODEC);

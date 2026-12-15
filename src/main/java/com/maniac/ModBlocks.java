@@ -27,11 +27,14 @@ public class ModBlocks {
     // Пастки маньяка: блоки без предметів і без колізії. Порядок збігається з TrapType.
     public static final Block[] TRAPS = {
             trap("trap_bear", Block.createCuboidShape(1, 0, 1, 15, 4, 15), BlockSoundGroup.CHAIN),
-            trap("trap_smoke", Block.createCuboidShape(5, 0, 5, 11, 9, 11), BlockSoundGroup.METAL),
+            trap("trap_electric", Block.createCuboidShape(4, 0, 4, 12, 13, 12), BlockSoundGroup.METAL),
             trap("trap_rope", Block.createCuboidShape(5, 0, 5, 11, 16, 11), BlockSoundGroup.WOOL),
             trap("trap_net", Block.createCuboidShape(0, 0, 0, 16, 2, 16), BlockSoundGroup.WOOL),
-            trap("trap_cans", Block.createCuboidShape(0, 0, 6, 16, 7, 10), BlockSoundGroup.METAL),
-            trap("trap_mask", Block.createCuboidShape(4, 0, 1, 12, 3, 15), BlockSoundGroup.STONE)
+            trap("trap_glass", Block.createCuboidShape(2, 0, 2, 14, 2, 14), BlockSoundGroup.GLASS),
+            trap("trap_mask", Block.createCuboidShape(4, 0, 1, 12, 3, 15), BlockSoundGroup.STONE),
+            trap("trap_rope_line", Block.createCuboidShape(6, 0, 6, 10, 16, 10), BlockSoundGroup.WOOL),
+            trap("trap_wire_x", Block.createCuboidShape(0, 4, 6, 16, 8, 10), BlockSoundGroup.METAL),
+            trap("trap_wire_z", Block.createCuboidShape(6, 4, 0, 10, 8, 16), BlockSoundGroup.METAL)
     };
 
     private static Block trap(String name, VoxelShape shape, BlockSoundGroup sound) {

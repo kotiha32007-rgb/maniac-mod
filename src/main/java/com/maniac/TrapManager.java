@@ -2,6 +2,7 @@ package com.maniac;
 
 import com.maniac.net.HangPayload;
 import com.maniac.net.JumpscarePayload;
+import com.maniac.net.TrapStatePayload;
 import com.maniac.net.TrapHudPayload;
 import com.maniac.net.TrapMenuPayload;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -30,12 +31,12 @@ public final class TrapManager {
     private static final int COOLDOWN_TICKS = GameConstants.TRAP_COOLDOWN_TICKS; // 20 с на слот
     private static final int MAX_ACTIVE = 5;           // не більше 5 активних пасток кожного виду
     private static final int BEAR_HOLD_TICKS = 20 * 120; // капкан тримає 2 хв
-    private static final int SMOKE_TICKS = 20 * 8;       // дим 8 с
-    private static final double SMOKE_RADIUS = 5.0;
+    private static final int SHOCK_ESCAPE_TICKS = 20 * 6; // вибратися з електричної розтяжки: ПКМ 6 с
+    private static final int ELECTRIC_MAX_LEN = 9;       // макс. відстань між стовпчиками
+    private static final int GLASS_GLOW_TICKS = 20 * 20;  // підсвічування від скла 20 с
     private static final int NET_TICKS = 20 * 5;         // сітка 5 с
-    private static final int MASK_TICKS = 20 * 4;        // маска 4 с
+    private static final int MASK_TICKS = 20 * 8;        // маска 8 с, як була в димової шашки
     private static final int UNTANGLE_TICKS = 20 * 6;    // розплутати мотузку 6 с
-    private static final int CANS_MARK_TICKS = 20 * 10;  // скільки маньяк бачить місце розтяжки
     private static final int CHOOSE_WINDOW_TICKS = 20 * 60; // на вибір пасток 60 с від початку раунду
     private static final int INTERACT_GAP = 8;
 
@@ -49,7 +50,9 @@ public final class TrapManager {
     private static final Map<UUID, double[]> ropes = new HashMap<>();   // повішені мотузкою: точка
     private static final Map<UUID, List<BlockPos>> ropeColumns = new HashMap<>(); // блоки троса над повішеним
     private static final Map<UUID, Untangle> untangles = new HashMap<>();
-    private static final List<Cloud> clouds = new ArrayList<>();
+    private static final Map<UUID, Shock> shocked = new HashMap<>();    // під струмом
+    private static BlockPos pendingA;                                   // перша точка електричної розтяжки
+    private static ServerWorld pendingWorld;
     private static final List<Marker> markers = new ArrayList<>();
 
     private static final class Trap {
@@ -61,9 +64,12 @@ public final class TrapManager {
         boolean triggered;
         UUID victim;
         long heldUntil;
+        BlockPos posB;
+        List<BlockPos> wire = new ArrayList<>();
+        boolean axisX;
     }
 
-    private static final class Cloud { ServerWorld world; double x, y, z; long until; }
+    private static final class Shock { Trap trap; int ticks; long last; }
     private static final class Marker { ServerWorld world; double x, y, z; long until; }
     private static final class Untangle { UUID target; long last; int ticks; }
 
@@ -116,7 +122,16 @@ public final class TrapManager {
     }
 
     public static void reset() {
-        for (Trap tr : new ArrayList<>(traps)) removeBlock(tr.world, tr.blockPos, tr.type);
+        for (Trap tr : new ArrayList<>(traps)) clearBlocks(tr);
+        if (srvRef != null) {
+            for (UUID id : new ArrayList<>(shocked.keySet())) {
+                ServerPlayerEntity sv = srvRef.getPlayerManager().getPlayer(id);
+                if (sv != null) ServerPlayNetworking.send(sv, new TrapStatePayload(0));
+            }
+        }
+        shocked.clear();
+        pendingA = null;
+        pendingWorld = null;
         if (srvRef != null) {
             for (UUID id : new ArrayList<>(ropes.keySet())) {
                 removeColumn(id);
@@ -128,7 +143,6 @@ public final class TrapManager {
         held.clear();
         ropes.clear();
         untangles.clear();
-        clouds.clear();
         markers.clear();
         Arrays.fill(loadout, -1);
         Arrays.fill(readyAt, 0L);
@@ -174,6 +188,10 @@ public final class TrapManager {
         }
 
         BlockPos feetPos = new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        if (type == TrapType.ELECTRIC) {
+            placeElectric(p, slot, world, feetPos, t);
+            return;
+        }
         BlockPos blockPos = feetPos;
         double ceilY = 0;
 
@@ -196,6 +214,159 @@ public final class TrapManager {
         readyAt[slot] = t + COOLDOWN_TICKS;
         world.playSound(null, p.getBlockPos(), SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 0.6f, 1.2f);
         p.sendMessage(Text.literal("§aПастку «" + type.title + "» поставлено."), true);
+    }
+
+    /** Електрична розтяжка: 1-ше натискання задає точку, 2-ге ставить стовпчики й дріт між ними. */
+    private static void placeElectric(ServerPlayerEntity p, int slot, ServerWorld world, BlockPos here, long t) {
+        if (pendingA == null || pendingWorld != world) {
+            pendingA = here;
+            pendingWorld = world;
+            p.sendMessage(Text.literal("§eТочка 1 задана. Піди на інший кінець (до " + ELECTRIC_MAX_LEN
+                    + " блоків, по прямій) і натисни ще раз."), true);
+            return;
+        }
+        BlockPos a = pendingA;
+        if (a.equals(here)) {
+            pendingA = null;
+            pendingWorld = null;
+            p.sendMessage(Text.literal("§7Точку скасовано."), true);
+            return;
+        }
+        int dx = here.getX() - a.getX();
+        int dz = here.getZ() - a.getZ();
+        if (here.getY() != a.getY() || (dx != 0 && dz != 0)) {
+            p.sendMessage(Text.literal("§cОбидві точки мають бути на одній прямій (по X або по Z) і на одному рівні."), true);
+            return;
+        }
+        int len = Math.abs(dx) + Math.abs(dz);
+        if (len < 2 || len > ELECTRIC_MAX_LEN) {
+            p.sendMessage(Text.literal("§cВідстань між точками від 2 до " + ELECTRIC_MAX_LEN + " блоків (зараз " + len + ")."), true);
+            return;
+        }
+        boolean axisX = dx != 0;
+        int sx = Integer.signum(dx);
+        int sz = Integer.signum(dz);
+        List<BlockPos> wire = new ArrayList<>();
+        for (int i = 1; i < len; i++) wire.add(a.add(sx * i, 0, sz * i));
+        List<BlockPos> all = new ArrayList<>(wire);
+        all.add(a);
+        all.add(here);
+        for (BlockPos bp : all) {
+            BlockState bs = world.getBlockState(bp);
+            if (!bs.isAir() && !bs.isReplaceable()) {
+                p.sendMessage(Text.literal("§cНа шляху дроту є блок, дріт не можна натягнути."), true);
+                return;
+            }
+        }
+        world.setBlockState(a, ModBlocks.TRAPS[TrapType.ELECTRIC.ordinal()].getDefaultState());
+        world.setBlockState(here, ModBlocks.TRAPS[TrapType.ELECTRIC.ordinal()].getDefaultState());
+        for (BlockPos bp : wire) {
+            world.setBlockState(bp, ModBlocks.TRAPS[axisX ? 7 : 8].getDefaultState());
+        }
+        Trap tr = new Trap();
+        tr.type = TrapType.ELECTRIC;
+        tr.world = world;
+        tr.blockPos = a;
+        tr.posB = here;
+        tr.wire = wire;
+        tr.axisX = axisX;
+        tr.x = a.getX() + 0.5;
+        tr.y = a.getY();
+        tr.z = a.getZ() + 0.5;
+        traps.add(tr);
+        pendingA = null;
+        pendingWorld = null;
+        readyAt[slot] = t + COOLDOWN_TICKS;
+        world.playSound(null, here, SoundEvents.BLOCK_CHAIN_PLACE, SoundCategory.BLOCKS, 0.8f, 1.4f);
+        p.sendMessage(Text.literal("§aЕлектричну розтяжку натягнуто."), true);
+    }
+
+    private static List<BlockPos> electricBlocks(Trap tr) {
+        List<BlockPos> l = new ArrayList<>(tr.wire);
+        l.add(tr.blockPos);
+        l.add(tr.posB);
+        return l;
+    }
+
+    private static void setElectricOn(Trap tr, boolean on) {
+        for (BlockPos bp : electricBlocks(tr)) {
+            BlockState bs = tr.world.getBlockState(bp);
+            if (bs.getBlock() instanceof TrapBlock) {
+                tr.world.setBlockState(bp, bs.with(TrapBlock.CLOSED, on));
+            }
+        }
+    }
+
+    /** Прибрати всі блоки пастки (для електричної: два стовпчики й дріт). */
+    private static void clearBlocks(Trap tr) {
+        if (tr.type == TrapType.ELECTRIC) {
+            for (BlockPos bp : electricBlocks(tr)) {
+                if (tr.world.getBlockState(bp).getBlock() instanceof TrapBlock) {
+                    tr.world.setBlockState(bp, Blocks.AIR.getDefaultState());
+                }
+            }
+        } else {
+            removeBlock(tr.world, tr.blockPos, tr.type);
+        }
+    }
+
+    private static boolean inWire(ServerPlayerEntity p, Trap tr) {
+        return p.getServerWorld() == tr.world && tr.wire.contains(p.getBlockPos());
+    }
+
+    /** Звільнити гравця від струму й прибрати розтяжку. */
+    private static void releaseShock(UUID id, ServerPlayerEntity v, boolean escaped) {
+        Shock sh = shocked.remove(id);
+        if (sh == null) return;
+        dispose(sh.trap);
+        if (v == null) return;
+        v.removeStatusEffect(StatusEffects.GLOWING);
+        if (ManiacGame.isSurvivor(v)) {
+            v.removeStatusEffect(StatusEffects.SLOWNESS);
+            v.removeStatusEffect(StatusEffects.JUMP_BOOST);
+        }
+        ServerPlayNetworking.send(v, new TrapStatePayload(0));
+        if (escaped) v.sendMessage(Text.literal("§aТи вибрався з-під струму."), true);
+    }
+
+    /** Клієнт шле щотіку, поки гравець під струмом тримає ПКМ. */
+    public static void onHold(ServerPlayerEntity p) {
+        Shock sh = shocked.get(p.getUuid());
+        if (sh == null) return;
+        long t = ticks();
+        if (sh.last == 0 || t - sh.last > INTERACT_GAP) sh.ticks = 0;
+        else sh.ticks += (int) (t - sh.last);
+        sh.last = t;
+        if (sh.ticks >= SHOCK_ESCAPE_TICKS) {
+            releaseShock(p.getUuid(), p, true);
+        } else {
+            p.sendMessage(Text.literal("§bВибираєшся: " + (sh.ticks * 100 / SHOCK_ESCAPE_TICKS) + "%"), true);
+        }
+    }
+
+    /** Ножиці: зрізати електричну розтяжку поблизу (звільняє того, хто під струмом). */
+    public static boolean scissorsElectric(ServerPlayerEntity p) {
+        Trap best = null;
+        double bestD = 12.25;
+        for (Trap tr : traps) {
+            if (tr.type != TrapType.ELECTRIC || tr.world != p.getServerWorld()) continue;
+            for (BlockPos bp : electricBlocks(tr)) {
+                double d = p.squaredDistanceTo(bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5);
+                if (d < bestD) {
+                    bestD = d;
+                    best = tr;
+                }
+            }
+        }
+        if (best == null) return false;
+        if (best.victim != null && srvRef != null) {
+            releaseShock(best.victim, srvRef.getPlayerManager().getPlayer(best.victim), false);
+        } else {
+            dispose(best);
+        }
+        p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        p.sendMessage(Text.literal("§aЕлектричну розтяжку зрізано."), true);
+        return true;
     }
 
     // ---------- допоміжне ----------
@@ -235,7 +406,7 @@ public final class TrapManager {
 
     private static void dispose(Trap tr) {
         traps.remove(tr);
-        removeBlock(tr.world, tr.blockPos, tr.type);
+        clearBlocks(tr);
     }
 
     private static boolean inTrigger(ServerPlayerEntity p, Trap tr) {
@@ -279,16 +450,23 @@ public final class TrapManager {
                 }
                 break;
             }
-            case SMOKE: {
-                Cloud c = new Cloud();
-                c.world = w;
-                c.x = tr.x;
-                c.y = tr.y;
-                c.z = tr.z;
-                c.until = t + SMOKE_TICKS;
-                clouds.add(c);
-                w.playSound(null, bp, SoundEvents.ENTITY_GENERIC_EXTINGUISH_FIRE, SoundCategory.BLOCKS, 1.0f, 0.7f);
-                v.sendMessage(Text.literal("§7Димова шашка! Нічого не видно."), true);
+            case ELECTRIC: {
+                setElectricOn(tr, true);
+                w.playSound(null, bp, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, SoundCategory.BLOCKS, 0.6f, 1.6f);
+                v.setSprinting(false);
+                v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,
+                        StatusEffectInstance.INFINITE, 9, false, false));
+                v.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST,
+                        StatusEffectInstance.INFINITE, 128, false, false));
+                v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING,
+                        StatusEffectInstance.INFINITE, 0, false, false));
+                tr.victim = v.getUuid();
+                Shock sh = new Shock();
+                sh.trap = tr;
+                shocked.put(v.getUuid(), sh);
+                ServerPlayNetworking.send(v, new TrapStatePayload(1));
+                v.sendMessage(Text.literal("§bЕлектричний розряд! Затисни ПКМ на 6 с, щоб вибратися."), false);
+                consumed = false;
                 break;
             }
             case ROPE: {
@@ -324,30 +502,22 @@ public final class TrapManager {
                 v.sendMessage(Text.literal("§cПетля схопила тебе за ногу! Нехай напарник розплутає (ПКМ 6 с)."), false);
                 break;
             }
+            case GLASS: {
+                w.playSound(null, bp, SoundEvents.BLOCK_GLASS_BREAK, SoundCategory.BLOCKS, 2.0f, 0.9f);
+                w.playSound(null, bp, SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.BLOCKS, 2.0f, 0.7f);
+                ManiacGame.trapDamage(v);
+                v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, GLASS_GLOW_TICKS, 0, false, false));
+                v.sendMessage(Text.literal("§cТи наступив на скло!"), true);
+                break;
+            }
             case NET: {
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, NET_TICKS, 3, false, true));
                 w.playSound(null, bp, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 0.8f);
                 v.sendMessage(Text.literal("§7Сітка! Ти сповільнений."), true);
                 break;
             }
-            case CANS: {
-                Marker m = new Marker();
-                m.world = w;
-                m.x = tr.x;
-                m.y = tr.y;
-                m.z = tr.z;
-                m.until = t + CANS_MARK_TICKS;
-                markers.add(m);
-                w.playSound(null, bp, SoundEvents.BLOCK_BELL_USE, SoundCategory.BLOCKS, 3.0f, 0.8f);
-                if (maniacP != null) {
-                    int dist = (int) Math.sqrt(maniacP.squaredDistanceTo(tr.x, tr.y, tr.z));
-                    maniacP.sendMessage(Text.literal("§eБляшанки задзвеніли! Відстань: " + dist + " м"), true);
-                }
-                break;
-            }
             default: {
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, MASK_TICKS, 0, false, false));
-                v.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, MASK_TICKS, 0, false, false));
                 w.playSound(null, bp, SoundEvents.ENTITY_ENDERMAN_STARE, SoundCategory.BLOCKS, 0.8f, 0.6f);
                 v.sendMessage(Text.literal("§8Маска темряви!"), true);
                 ServerPlayNetworking.send(v, new JumpscarePayload(30));
@@ -392,25 +562,6 @@ public final class TrapManager {
         releaseRope(p.getUuid(), p, true);
         p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.PLAYERS, 1.0f, 1.0f);
         p.sendMessage(Text.literal("§aТи зрізав мотузку й упав."), true);
-    }
-
-    /** Ножиці: перерізати розтяжку з бляшанками поблизу. */
-    public static boolean scissorsCans(ServerPlayerEntity p) {
-        Trap best = null;
-        double bestD = 9.0;
-        for (Trap tr : traps) {
-            if (tr.type != TrapType.CANS || tr.world != p.getServerWorld() || tr.triggered) continue;
-            double d = p.squaredDistanceTo(tr.x, tr.y, tr.z);
-            if (d < bestD) {
-                bestD = d;
-                best = tr;
-            }
-        }
-        if (best == null) return false;
-        dispose(best);
-        p.getServerWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.PLAYERS, 1.0f, 1.0f);
-        p.sendMessage(Text.literal("§aРозтяжку перерізано."), true);
-        return true;
     }
 
     /** ПКМ ломом: знімає капкан поблизу (разом із тим, хто в ньому). Повертає true, якщо щось зроблено. */
@@ -484,7 +635,8 @@ public final class TrapManager {
             for (Trap tr : new ArrayList<>(traps)) {
                 if (tr.triggered) continue;
                 for (ServerPlayerEntity v : surv) {
-                    if (ManiacGame.isSurvivor(v) && inTrigger(v, tr)) {
+                    if (ManiacGame.isSurvivor(v)
+                            && (tr.type == TrapType.ELECTRIC ? inWire(v, tr) : inTrigger(v, tr))) {
                         trigger(tr, v, maniacP, t);
                         break;
                     }
@@ -522,22 +674,17 @@ public final class TrapManager {
             }
         }
 
-        // дим
-        for (Cloud c : new ArrayList<>(clouds)) {
-            if (t >= c.until) {
-                clouds.remove(c);
+        // під струмом
+        for (UUID id : new ArrayList<>(shocked.keySet())) {
+            Shock sh = shocked.get(id);
+            ServerPlayerEntity v = srv.getPlayerManager().getPlayer(id);
+            if (sh == null || v == null || !ManiacGame.isSurvivor(v)) {
+                releaseShock(id, v, false);
                 continue;
             }
-            if (t % 2 == 0) {
-                c.world.spawnParticles(ParticleTypes.LARGE_SMOKE, c.x, c.y + 1.0, c.z, 14, 2.2, 1.0, 2.2, 0.01);
-            }
-            if (t % 5 == 0) {
-                for (ServerPlayerEntity v : surv) {
-                    if (v.getServerWorld() == c.world
-                            && v.squaredDistanceTo(c.x, c.y, c.z) <= SMOKE_RADIUS * SMOKE_RADIUS) {
-                        v.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 30, 0, false, false));
-                    }
-                }
+            if (t % 10 == 0) {
+                sh.trap.world.spawnParticles(ParticleTypes.ELECTRIC_SPARK, v.getX(), v.getY() + 1.0, v.getZ(),
+                        8, 0.4, 0.8, 0.4, 0.1);
             }
         }
 

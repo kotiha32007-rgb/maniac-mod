@@ -15,7 +15,7 @@ import net.minecraft.world.World;
 
 /**
  * Ножиці: якщо тебе схопила петля-мотузка, утримуй ПКМ 4 секунди, щоб зрізати її самому.
- * Інакше ПКМ перерізає розтяжку з бляшанками поруч. Кожна дія -1 міцності.
+ * Інакше ПКМ перерізає розтяжку (бляшанки чи електричну) поруч. Кожна дія -1 міцності.
  */
 public class ScissorsItem extends Item {
     public ScissorsItem(Settings settings) {
@@ -36,7 +36,7 @@ public class ScissorsItem extends Item {
         if (TrapManager.isRoped(sp)) {
             return ItemUsage.consumeHeldItem(world, user, hand); // 4 с, зрізаємо себе
         }
-        if (TrapManager.scissorsCans(sp)) {
+        if (TrapManager.scissorsElectric(sp)) {
             stack.damage(1, user, ManiacGame.slotFor(hand));
             return TypedActionResult.success(stack);
         }
