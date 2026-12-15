@@ -23,6 +23,8 @@ public final class ClientHud {
     private static int role = 0; // 0 нічого, 1 виживший, 2 маньяк
     private static int fist, s1, s2, s3;
     private static final java.util.Set<java.util.UUID> HANGING = new java.util.HashSet<>();
+    public static final Identifier JASON_TEXTURE = Identifier.of(ManiacMod.MOD_ID, "textures/entity/jason.png");
+    private static java.util.UUID jason = null;
     private static boolean shocked = false;
     private static int scareTicks = 0;
     private static int scareTotal = 1;
@@ -69,6 +71,14 @@ public final class ClientHud {
         s3 = p.s3();
         stamina = p.stamina();
         flags = p.flags();
+    }
+
+    public static void setJason(java.util.UUID id) {
+        jason = (id == null || (id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0)) ? null : id;
+    }
+
+    public static boolean isJason(java.util.UUID id) {
+        return jason != null && jason.equals(id);
     }
 
     public static void setShocked(boolean on) {

@@ -382,7 +382,7 @@ public final class TrapManager {
         v.removeStatusEffect(StatusEffects.GLOWING);
         if (ManiacGame.isSurvivor(v)) {
             v.removeStatusEffect(StatusEffects.SLOWNESS);
-            v.removeStatusEffect(StatusEffects.JUMP_BOOST);
+            ManiacGame.lockJump(v, false);
         }
         ServerPlayNetworking.send(v, new TrapStatePayload(0));
         if (escaped) v.sendMessage(Text.literal("§aТи вибрався з-під струму."), true);
@@ -499,8 +499,7 @@ public final class TrapManager {
                     v.setSprinting(false);
                     v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,
                             StatusEffectInstance.INFINITE, 9, false, false));
-                    v.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST,
-                            StatusEffectInstance.INFINITE, 128, false, false));
+                    ManiacGame.lockJump(v, true);
                     consumed = false;
                     BlockState bs = w.getBlockState(tr.blockPos);
                     if (bs.isOf(ModBlocks.TRAPS[0])) {
@@ -515,8 +514,7 @@ public final class TrapManager {
                 v.setSprinting(false);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,
                         StatusEffectInstance.INFINITE, 9, false, false));
-                v.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST,
-                        StatusEffectInstance.INFINITE, 128, false, false));
+                ManiacGame.lockJump(v, true);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING,
                         StatusEffectInstance.INFINITE, 0, false, false));
                 tr.victim = v.getUuid();
@@ -552,8 +550,7 @@ public final class TrapManager {
                 v.setNoGravity(true);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,
                         StatusEffectInstance.INFINITE, 9, false, false));
-                v.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST,
-                        StatusEffectInstance.INFINITE, 128, false, false));
+                ManiacGame.lockJump(v, true);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING,
                         StatusEffectInstance.INFINITE, 0, false, false));
                 v.networkHandler.requestTeleport(spot[0], spot[1], spot[2], v.getYaw(), v.getPitch());
@@ -592,7 +589,7 @@ public final class TrapManager {
         if (tr != null) dispose(tr);
         if (v != null && ManiacGame.isSurvivor(v)) {
             v.removeStatusEffect(StatusEffects.SLOWNESS);
-            v.removeStatusEffect(StatusEffects.JUMP_BOOST);
+            ManiacGame.lockJump(v, false);
             v.sendMessage(Text.literal("§aТи вільний від капкана."), true);
         }
     }
@@ -607,7 +604,7 @@ public final class TrapManager {
         v.removeStatusEffect(StatusEffects.GLOWING);
         if (normal) {
             v.removeStatusEffect(StatusEffects.SLOWNESS);
-            v.removeStatusEffect(StatusEffects.JUMP_BOOST);
+            ManiacGame.lockJump(v, false);
         }
     }
 

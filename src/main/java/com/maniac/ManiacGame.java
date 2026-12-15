@@ -154,7 +154,7 @@ public final class ManiacGame {
             p.stopRiding();
             p.setNoGravity(false);
             p.changeGameMode(GameMode.ADVENTURE);
-            p.clearStatusEffects();
+            p.clearStatusEffects(); lockJump(p, false);
             p.setHealth(p.getMaxHealth());
             if (p == chosen) {
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
@@ -193,7 +193,7 @@ public final class ManiacGame {
             p.stopRiding();
             p.setNoGravity(false);
             p.changeGameMode(GameMode.ADVENTURE);
-            p.clearStatusEffects();
+            p.clearStatusEffects(); lockJump(p, false);
             p.setHealth(p.getMaxHealth());
             alive.add(p.getUuid());
             p.sendMessage(Text.literal("§dТЕСТОВИЙ РЕЖИМ: маньяка немає. Команди: /maniac maniac, /maniac survivor, /maniac hit, /maniac down, /maniac hang, /maniac revive, /maniac stop."), false);
@@ -249,7 +249,7 @@ public final class ManiacGame {
             ServerPlayerEntity old = server.getPlayerManager().getPlayer(maniac);
             dropCarried();
             if (old != null) {
-                old.clearStatusEffects();
+                old.clearStatusEffects(); lockJump(old, false);
                 states.remove(old.getUuid());
                 alive.add(old.getUuid());
                 old.setHealth(old.getMaxHealth());
@@ -266,7 +266,7 @@ public final class ManiacGame {
         Arrays.fill(skillReadyAt, 0L);
 
         p.getInventory().clear();
-        p.clearStatusEffects();
+        p.clearStatusEffects(); lockJump(p, false);
         p.setHealth(p.getMaxHealth());
         p.getHungerManager().setFoodLevel(20);
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
@@ -288,7 +288,7 @@ public final class ManiacGame {
         }
         states.remove(id);
         alive.add(id);
-        p.clearStatusEffects();
+        p.clearStatusEffects(); lockJump(p, false);
         p.setHealth(p.getMaxHealth());
         p.sendMessage(Text.literal("§aТЕСТ: ти знову ВИЖИВШИЙ."), false);
         return null;
@@ -306,10 +306,11 @@ public final class ManiacGame {
             clearGlow();
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                 ServerPlayNetworking.send(p, new HudPayload(0, 0, 0, 0, 0, 100, 0));
+                ServerPlayNetworking.send(p, new com.maniac.net.JasonPayload(new UUID(0L, 0L)));
                 p.stopRiding();
                 p.setNoGravity(false);
                 p.changeGameMode(GameMode.SURVIVAL);
-                p.clearStatusEffects();
+                p.clearStatusEffects(); lockJump(p, false);
                 p.getHungerManager().setFoodLevel(20);
             }
             // прибрати невидимі бар'єри, що змушували лежати
@@ -508,6 +509,21 @@ public final class ManiacGame {
 
     // ---------- перевірки на вправність (як у DBD) ----------
 
+    private static final net.minecraft.util.Identifier JUMP_LOCK =
+            net.minecraft.util.Identifier.of(ManiacMod.MOD_ID, "jump_lock");
+
+    /** Забороняє (або дозволяє) стрибати: сила стрибка множиться на 0. */
+    public static void lockJump(ServerPlayerEntity p, boolean on) {
+        net.minecraft.entity.attribute.EntityAttributeInstance a =
+                p.getAttributeInstance(net.minecraft.entity.attribute.EntityAttributes.GENERIC_JUMP_STRENGTH);
+        if (a == null) return;
+        a.removeModifier(JUMP_LOCK);
+        if (on) {
+            a.addTemporaryModifier(new net.minecraft.entity.attribute.EntityAttributeModifier(JUMP_LOCK, -1.0,
+                    net.minecraft.entity.attribute.EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
+    }
+
     private static int jumps(ServerPlayerEntity p) {
         return p.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(Stats.JUMP));
     }
@@ -702,12 +718,12 @@ public final class ManiacGame {
 
     private static void immobilize(ServerPlayerEntity p) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, StatusEffectInstance.INFINITE, 9, false, false));
-        p.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, StatusEffectInstance.INFINITE, 128, false, false));
+        lockJump(p, true);
     }
 
     private static void free(ServerPlayerEntity p) {
         p.removeStatusEffect(StatusEffects.SLOWNESS);
-        p.removeStatusEffect(StatusEffects.JUMP_BOOST);
+        lockJump(p, false);
     }
 
     /** Невидимий бар'єр над головою змушує гравця повзти (лежати). */
@@ -895,6 +911,12 @@ public final class ManiacGame {
     // ---------- дані для хотбара на клієнті ----------
 
     private static void sendHud(MinecraftServer srv, long t) {
+        if (t % 20 == 0) {
+            UUID jid = maniac != null ? maniac : new UUID(0L, 0L);
+            for (ServerPlayerEntity p : srv.getPlayerManager().getPlayerList()) {
+                ServerPlayNetworking.send(p, new com.maniac.net.JasonPayload(jid));
+            }
+        }
         if (t % 2 != 0) return;
         int fist = (int) Math.max(0, fistReadyAt - t);
         int s1 = (int) Math.max(0, skillReadyAt[0] - t);

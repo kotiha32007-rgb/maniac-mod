@@ -1,6 +1,7 @@
 package com.maniac;
 
 import com.maniac.net.HangPayload;
+import com.maniac.net.JasonPayload;
 import com.maniac.net.HoldPayload;
 import com.maniac.net.TrapStatePayload;
 import com.maniac.net.HudPayload;
@@ -37,6 +38,7 @@ public class ManiacMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(HoldPayload.ID,
                 (payload, context) -> TrapManager.onHold(context.player()));
         PayloadTypeRegistry.playS2C().register(HangPayload.ID, HangPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(JasonPayload.ID, JasonPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(JumpscarePayload.ID, JumpscarePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TrapMenuPayload.ID, TrapMenuPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TrapHudPayload.ID, TrapHudPayload.CODEC);
