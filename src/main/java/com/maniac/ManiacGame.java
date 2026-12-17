@@ -81,6 +81,10 @@ public final class ManiacGame {
     private static final Set<UUID> alive = new HashSet<>();
     private static final Set<UUID> escaped = new HashSet<>();
     private static final Map<BlockPos, Float> progress = new HashMap<>();
+    private static final Map<BlockPos, Integer> fuel = new HashMap<>();       // скільки каністр залито в генератор
+    private static final Map<UUID, PourSession> pourSessions = new HashMap<>();
+    private static final int FUEL_NEEDED = 2;      // каністр на генератор
+    private static final int POUR_TICKS = 60;      // 3 с на заливання однієї каністри
     private static final Set<BlockPos> done = new HashSet<>();
     private static final Map<UUID, PlayerState> states = new HashMap<>();
     private static final Map<UUID, BlockPos> barriers = new HashMap<>();
@@ -112,6 +116,7 @@ public final class ManiacGame {
     private static final class LiftProgress { UUID target; long last; int ticks; }
     private static final class RescueProgress { BlockPos hook; long last; int ticks; }
     private static final class RepairSession { BlockPos pos; long last; }
+    private static final class PourSession { BlockPos pos; long last; int ticks; }
     private static final class SkillCheck { BlockPos gen; long start; int zoneStart; int jumpBaseline; }
 
     private ManiacGame() {}
@@ -344,6 +349,8 @@ public final class ManiacGame {
         alive.clear();
         escaped.clear();
         progress.clear();
+        fuel.clear();
+        pourSessions.clear();
         done.clear();
         states.clear();
         barriers.clear();
@@ -451,6 +458,13 @@ public final class ManiacGame {
             return;
         }
 
+        // спочатку в генератор треба залити бензин (2 каністри)
+        int gas = fuel.getOrDefault(key, 0);
+        if (gas < FUEL_NEEDED) {
+            pour(p, world, key, gas);
+            return;
+        }
+
         // Прогрес залежить від часу, а не від кількості кліків: швидше клікати немає сенсу
         long t = now();
         RepairSession rs = repairSessions.get(id);
@@ -505,6 +519,46 @@ public final class ManiacGame {
         } else {
             world.playSound(null, pos, SoundEvents.BLOCK_ANVIL_PLACE, SoundCategory.BLOCKS, 0.3f, 1.6f);
             p.sendMessage(Text.literal("§eРемонт: " + (int) next + "%" + (wrench ? " (з ключем)" : "")), true);
+        }
+    }
+
+    /** Заливання бензину: тримай каністру в руці й затисни ПКМ 3 с, каністра витрачається. */
+    private static void pour(ServerPlayerEntity p, ServerWorld world, BlockPos key, int gas) {
+        UUID id = p.getUuid();
+        ItemStack held = p.getMainHandStack();
+        if (!held.isOf(ModItems.GASOLINE)) {
+            pourSessions.remove(id);
+            p.sendMessage(Text.literal("§cГенератору потрібен бензин: " + gas + "/" + FUEL_NEEDED
+                    + ". Візьми каністру в руку й затисни ПКМ."), true);
+            return;
+        }
+        long t = now();
+        PourSession ps = pourSessions.computeIfAbsent(id, k -> new PourSession());
+        int dt;
+        if (ps.pos == null || !ps.pos.equals(key) || t - ps.last > INTERACT_GAP) {
+            ps.ticks = 0;
+            dt = 4;
+        } else {
+            dt = (int) (t - ps.last);
+        }
+        ps.pos = key;
+        ps.last = t;
+        if (dt <= 0) return;
+        ps.ticks += dt;
+        if (ps.ticks >= POUR_TICKS) {
+            ps.ticks = 0;
+            held.decrement(1);
+            int now = gas + 1;
+            fuel.put(key, now);
+            world.playSound(null, key, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 0.7f);
+            if (now >= FUEL_NEEDED) {
+                p.sendMessage(Text.literal("§aБензину досить (" + now + "/" + FUEL_NEEDED + "). Тепер можна ремонтувати."), true);
+            } else {
+                p.sendMessage(Text.literal("§eБензин залито: " + now + "/" + FUEL_NEEDED + ". Потрібна ще одна каністра."), true);
+            }
+        } else {
+            world.playSound(null, key, SoundEvents.BLOCK_POINTED_DRIPSTONE_DRIP_LAVA, SoundCategory.BLOCKS, 0.6f, 1.0f);
+            p.sendMessage(Text.literal("§6Заливаєш бензин: " + (ps.ticks * 100 / POUR_TICKS) + "%"), true);
         }
     }
 

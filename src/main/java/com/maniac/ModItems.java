@@ -20,6 +20,9 @@ public class ModItems {
     // Ножиці: самому зрізати петлю-мотузку (утримувати ПКМ 4 с) або перерізати розтяжку з бляшанками; 3 використання
     public static final Item SCISSORS = register("scissors", new ScissorsItem(new Item.Settings().maxDamage(3)));
 
+    // Каністра з бензином: 2 каністри на кожен генератор, лише потім можна ремонтувати
+    public static final Item GASOLINE = register("gasoline", new GasolineItem(new Item.Settings().maxCount(1)));
+
     private static Item register(String name, Item item) {
         return Registry.register(Registries.ITEM, Identifier.of(ManiacMod.MOD_ID, name), item);
     }

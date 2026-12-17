@@ -61,6 +61,7 @@ public class ManiacMod implements ModInitializer {
             entries.add(ModItems.SHIELD);
             entries.add(ModItems.ENERGY_DRINK);
             entries.add(ModItems.SCISSORS);
+            entries.add(ModItems.GASOLINE);
             entries.add(ModBlocks.GENERATOR);
             entries.add(ModBlocks.BOARDS);
             entries.add(ModBlocks.EXIT_GATE);

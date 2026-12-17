@@ -55,7 +55,7 @@ public class ManiacCommands {
                             Item[] items = {
                                     ModItems.CROWBAR, ModItems.FLASHLIGHT, ModItems.MEDKIT, ModItems.BANDAGE,
                                     ModItems.WRENCH, ModItems.ADRENALINE, ModItems.SHIELD, ModItems.ENERGY_DRINK,
-                                    ModItems.SCISSORS
+                                    ModItems.SCISSORS, ModItems.GASOLINE, ModItems.GASOLINE
                             };
                             for (Item item : items) {
                                 p.giveItemStack(new ItemStack(item));
