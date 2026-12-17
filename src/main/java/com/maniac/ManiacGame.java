@@ -334,6 +334,7 @@ public final class ManiacGame {
 
     private static void reset() {
         TrapManager.reset();
+        JasonBody.clear();
         running = false;
         testMode = false;
         maniac = null;
@@ -673,6 +674,7 @@ public final class ManiacGame {
             return;
         }
         fistReadyAt = t + FIST_COOLDOWN_TICKS;
+        JasonBody.swing();
         dealHit(attacker, victim);
     }
 
@@ -1130,6 +1132,7 @@ public final class ManiacGame {
         tickGlow(t);
         sendHud(srv, t);
         TrapManager.tick(srv, t, maniacPlayer);
+        JasonBody.tick(srv, maniacPlayer);
 
         // несений гравець лишається на плечах маньяка
         if (carrying != null) {

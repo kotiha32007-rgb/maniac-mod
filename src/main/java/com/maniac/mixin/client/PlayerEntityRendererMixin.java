@@ -1,7 +1,6 @@
 package com.maniac.mixin.client;
 
 import com.maniac.client.ClientHud;
-import com.maniac.client.JasonModel;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
@@ -13,24 +12,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Маньяк виглядає як Джейсон.
- * 1) render: малюємо власну 3D-модель {@link JasonModel} замість ванільного гравця.
- * 2) getTexture і scale: запасний варіант (скін і зріст), якщо в якійсь позі
- *    (присів, повзе, плаває) лишається ванільна модель, а також для руки від першої особи.
- */
+/** Маньяк виглядає як Джейсон: свій скін (хокейна маска, лахміття) і більший зріст. */
 @Mixin(PlayerEntityRenderer.class)
 public class PlayerEntityRendererMixin {
-
-    @Inject(method = "render(Lnet/minecraft/client/network/AbstractClientPlayerEntity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-            at = @At("HEAD"), cancellable = true, require = 0)
-    private void maniac$jasonRender(AbstractClientPlayerEntity player, float yaw, float tickDelta,
-                                    MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light,
-                                    CallbackInfo ci) {
-        if (ClientHud.isJason(player.getUuid()) && JasonModel.draw(player, tickDelta, matrices, vertexConsumers, light)) {
-            ci.cancel();
-        }
-    }
 
     @Inject(method = "getTexture(Lnet/minecraft/client/network/AbstractClientPlayerEntity;)Lnet/minecraft/util/Identifier;",
             at = @At("HEAD"), cancellable = true, require = 0)
@@ -40,11 +24,14 @@ public class PlayerEntityRendererMixin {
         }
     }
 
-    @Inject(method = "scale(Lnet/minecraft/client/network/AbstractClientPlayerEntity;Lnet/minecraft/client/util/math/MatrixStack;F)V",
-            at = @At("TAIL"), require = 0)
-    private void maniac$jasonScale(AbstractClientPlayerEntity player, MatrixStack matrices, float amount, CallbackInfo ci) {
+    @Inject(method = "render(Lnet/minecraft/client/network/AbstractClientPlayerEntity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
+            at = @At("HEAD"), cancellable = true, require = 0)
+    private void maniac$hideJasonPlayer(AbstractClientPlayerEntity player, float yaw, float tickDelta,
+                                        MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light,
+                                        CallbackInfo ci) {
+        // замість гравця малюється GeckoLib-тіло Джейсона
         if (ClientHud.isJason(player.getUuid())) {
-            matrices.scale(1.45f, 1.6f, 1.45f);   // ванільна поза: теж ~3 блоки
+            ci.cancel();
         }
     }
 }

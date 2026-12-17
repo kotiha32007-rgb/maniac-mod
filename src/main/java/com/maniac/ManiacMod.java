@@ -24,6 +24,7 @@ public class ManiacMod implements ModInitializer {
     @Override
     public void onInitialize() {
         ModBlocks.register();
+        ModEntities.register();
         ModItems.register();
         ManiacCommands.register();
         ManiacGame.registerEvents();
