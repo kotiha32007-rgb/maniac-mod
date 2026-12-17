@@ -8,10 +8,7 @@ import com.maniac.net.JumpscarePayload;
 import com.maniac.net.MinigamePayload;
 import com.maniac.net.TrapHudPayload;
 import com.maniac.net.TrapMenuPayload;
-import com.maniac.ModEntities;
-import com.maniac.client.render.JasonBodyRenderer;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -20,7 +17,6 @@ import net.minecraft.client.MinecraftClient;
 public class ManiacClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        EntityRendererRegistry.register(ModEntities.JASON_BODY, JasonBodyRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(HudPayload.ID,
                 (payload, context) -> ClientHud.update(payload));
 

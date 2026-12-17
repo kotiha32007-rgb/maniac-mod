@@ -97,8 +97,8 @@ public final class JasonModel {
         // мачете: руків'я 2x5x2 (uv 56,34) і клинок 1x14x3 (uv 56,16), у кисті, нахилене вперед
         armR.addChild("machete", ModelPartBuilder.create()
                         .uv(56, 34).cuboid(-1.0f, -2.0f, -1.0f, 2.0f, 5.0f, 2.0f)
-                        .uv(56, 16).cuboid(-0.5f, 3.0f, -1.5f, 1.0f, 14.0f, 3.0f, new Dilation(0.35f)),
-                ModelTransform.of(0.0f, 8.5f, 0.0f, -0.5f, 0.0f, 0.0f));
+                        .uv(56, 16).cuboid(-0.5f, 3.0f, -1.5f, 1.0f, 13.0f, 3.0f, new Dilation(0.5f)),
+                ModelTransform.of(0.0f, 8.5f, 0.0f, -0.85f, 0.0f, -0.35f));
 
         return TexturedModelData.of(data, 64, 64);
     }
@@ -119,9 +119,9 @@ public final class JasonModel {
         armL.roll = -0.06f - MathHelper.cos(age * 0.09f) * 0.03f;
         armL.yaw = 0.0f;
 
-        armR.pitch = -0.45f + MathHelper.cos(lp + (float) Math.PI) * 0.5f * limbSpeed - chop * 2.0f;
+        armR.pitch = -0.45f + MathHelper.cos(lp + (float) Math.PI) * 0.5f * limbSpeed - chop * 1.7f;
         armR.roll = 0.06f + MathHelper.cos(age * 0.09f) * 0.03f;
-        armR.yaw = -chop * 0.3f;
+        armR.yaw = -chop * 0.45f;
 
         head.yaw = netHeadYaw * RAD - torso.yaw;
         head.pitch = pitch * RAD - torso.pitch * 0.8f;
