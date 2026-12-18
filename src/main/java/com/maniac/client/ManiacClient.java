@@ -17,6 +17,9 @@ import net.minecraft.client.MinecraftClient;
 public class ManiacClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        MeshItem.register(com.maniac.ModItems.SHIELD, "shield", 0.5f);
+        MeshItem.register(com.maniac.ModItems.CROWBAR, "crowbar", 0.5f);
+        MeshItem.register(com.maniac.ModItems.BANDAGE, "bandage", 0.5f);
         ClientPlayNetworking.registerGlobalReceiver(HudPayload.ID,
                 (payload, context) -> ClientHud.update(payload));
 

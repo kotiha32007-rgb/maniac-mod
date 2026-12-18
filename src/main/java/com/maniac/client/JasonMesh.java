@@ -33,6 +33,8 @@ public final class JasonMesh {
     private static float[][] tris;     // по групах: 18 float на трикутник (нормаль + 3 x [x y z u v])
     private static float[][] pivots;   // по групах: центр обертання
     private static boolean failed = false;
+    /** Дно голови: у сітки голова знизу відкрита (порожня всередині), тож закриваємо її пласкою кришкою. */
+    private static float[] cap;       // x0, x1, y, z0, z1, u, v
 
     private JasonMesh() {}
 
@@ -58,9 +60,49 @@ public final class JasonMesh {
             }
             pivots = piv;
             tris = t;
+            buildCap(t[1]);
             return true;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** Знаходить низ голови (група 1) і готує кришку для закриття порожнини. */
+    private static void buildCap(float[] a) {
+        float ymin = Float.MAX_VALUE;
+        for (int i = 0; i < a.length; i += 18) {
+            for (int c = 0; c < 3; c++) ymin = Math.min(ymin, a[i + 3 + 5 * c + 1]);
+        }
+        float x0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, z0 = Float.MAX_VALUE, z1 = -Float.MAX_VALUE;
+        float u = 0.5f, v = 0.5f;
+        for (int i = 0; i < a.length; i += 18) {
+            for (int c = 0; c < 3; c++) {
+                int o = i + 3 + 5 * c;
+                if (a[o + 1] < ymin + 0.04f) {
+                    x0 = Math.min(x0, a[o]);
+                    x1 = Math.max(x1, a[o]);
+                    z0 = Math.min(z0, a[o + 2]);
+                    z1 = Math.max(z1, a[o + 2]);
+                    u = a[o + 3];
+                    v = a[o + 4];
+                }
+            }
+        }
+        float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        float hx = (x1 - x0) / 2 * 0.7f, hz = (z1 - z0) / 2 * 0.7f;   // з відступом, щоб кути не стирчали
+        cap = new float[]{cx - hx, cx + hx, ymin + 0.05f, cz - hz, cz + hz, u, v};
+    }
+
+    private static void drawCap(Matrix4f pm, MatrixStack.Entry e, VertexConsumer vc, int light) {
+        if (cap == null) return;
+        float[][] q = {{cap[0], cap[3]}, {cap[0], cap[4]}, {cap[1], cap[4]}, {cap[1], cap[3]}};
+        for (float[] c : q) {
+            vc.vertex(pm, c[0], cap[2], c[1])
+                    .color(255, 255, 255, 255)
+                    .texture(cap[5], cap[6])
+                    .overlay(OverlayTexture.DEFAULT_UV)
+                    .light(light)
+                    .normal(e, 0.0f, -1.0f, 0.0f);
         }
     }
 
@@ -87,6 +129,7 @@ public final class JasonMesh {
                         .normal(e, nx, ny, nz);
             }
         }
+        if (g == 1) drawCap(pm, e, vc, light);
         m.pop();
     }
 
@@ -104,7 +147,7 @@ public final class JasonMesh {
             float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
             float headYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevHeadYaw, player.headYaw);
             float netHeadYaw = MathHelper.clamp(MathHelper.wrapDegrees(headYaw - bodyYaw), -70.0f, 70.0f);
-            float pitch = MathHelper.clamp(MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch()), -40.0f, 40.0f);
+            float pitch = MathHelper.clamp(MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch()), -30.0f, 40.0f);
             float limbSpeed = Math.min(player.limbAnimator.getSpeed(tickDelta), 1.0f);
             float limbPos = player.limbAnimator.getPos(tickDelta);
             float swing = player.getHandSwingProgress(tickDelta);
