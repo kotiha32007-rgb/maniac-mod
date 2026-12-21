@@ -43,15 +43,15 @@ public final class MeshItem {
             VertexConsumer vc = vcp.getBuffer(RenderLayer.getEntityCutoutNoCull(texture));
             MatrixStack.Entry e = matrices.peek();
             Matrix4f pm = e.getPositionMatrix();
-            for (int i = 0; i < tris.length; i += 18) {
+            for (int i = 0; i < tris.length; i += 24) {
                 for (int c = 0; c < 4; c++) {
-                    int o = i + 3 + 5 * Math.min(c, 2);
-                    vc.vertex(pm, tris[o], tris[o + 1], tris[o + 2])
+                    int o = i + 8 * Math.min(c, 2);
+                    vc.vertex(pm, tris[o + 3], tris[o + 4], tris[o + 5])
                             .color(255, 255, 255, 255)
-                            .texture(tris[o + 3], tris[o + 4])
+                            .texture(tris[o + 6], tris[o + 7])
                             .overlay(overlay)
                             .light(light)
-                            .normal(e, tris[i], tris[i + 1], tris[i + 2]);
+                            .normal(e, tris[o], tris[o + 1], tris[o + 2]);
                 }
             }
             matrices.pop();
@@ -60,17 +60,31 @@ public final class MeshItem {
         }
     }
 
+    /** Формат 1 (...31): нормаль на трикутник; формат 2 (...32): нормаль на вершину. У пам'яті: 3 x [nx ny nz x y z u v]. */
     private void load() throws Exception {
         try (InputStream in = MeshItem.class.getResourceAsStream(bin)) {
             ByteBuffer b = ByteBuffer.wrap(in.readAllBytes());
-            b.getInt();
+            int magic = b.getInt();
             b.getInt();
             int n = b.getInt();
             b.getFloat();
             b.getFloat();
             b.getFloat();
-            float[] a = new float[n * 18];
-            for (int i = 0; i < a.length; i++) a[i] = b.getFloat();
+            float[] a = new float[n * 24];
+            for (int t = 0; t < n; t++) {
+                if (magic == 0x4A534E32) {
+                    for (int i = 0; i < 24; i++) a[t * 24 + i] = b.getFloat();
+                } else {
+                    float nx = b.getFloat(), ny = b.getFloat(), nz = b.getFloat();
+                    for (int v = 0; v < 3; v++) {
+                        int o = t * 24 + v * 8;
+                        a[o] = nx;
+                        a[o + 1] = ny;
+                        a[o + 2] = nz;
+                        for (int i = 3; i < 8; i++) a[o + i] = b.getFloat();
+                    }
+                }
+            }
             tris = a;
         }
     }
