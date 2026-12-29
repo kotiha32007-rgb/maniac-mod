@@ -563,7 +563,7 @@ public final class TrapManager {
                 w.playSound(null, bp, SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.BLOCKS, 2.0f, 0.7f);
                 ManiacGame.trapDamage(v);
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, GLASS_GLOW_TICKS, 0, false, false));
-                v.sendMessage(Text.literal("§cТи наступив на скло!"), true);
+                v.sendMessage(Text.literal("§cТи наступив на розсипані деталі!"), true);
                 break;
             }
             case NET: {
