@@ -147,7 +147,7 @@ public final class JasonMesh {
             float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
             float headYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevHeadYaw, player.headYaw);
             float netHeadYaw = MathHelper.clamp(MathHelper.wrapDegrees(headYaw - bodyYaw), -70.0f, 70.0f);
-            float pitch = MathHelper.clamp(MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch()), -30.0f, 40.0f);
+            float pitch = MathHelper.clamp(MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch()), 0.0f, 40.0f);
             float limbSpeed = Math.min(player.limbAnimator.getSpeed(tickDelta), 1.0f);
             float limbPos = player.limbAnimator.getPos(tickDelta);
             float swing = player.getHandSwingProgress(tickDelta);
