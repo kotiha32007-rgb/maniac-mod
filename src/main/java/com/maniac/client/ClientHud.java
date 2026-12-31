@@ -59,6 +59,10 @@ public final class ClientHud {
         return Identifier.of(ManiacMod.MOD_ID, "textures/gui/" + name + ".png");
     }
 
+    public static boolean isManiacView() {
+        return role == 2;
+    }
+
     public static boolean isActive() {
         return role != 0;
     }
@@ -214,7 +218,7 @@ public final class ClientHud {
                     }
                 } else {
                     Identifier icon = i < 4 ? ICONS[i]
-                            : (trapIds[i - 4] >= 0 && trapIds[i - 4] < 6 ? TRAP_ICONS[trapIds[i - 4]] : null);
+                            : (trapIds[i - 4] >= 0 && trapIds[i - 4] < TRAP_ICONS.length ? TRAP_ICONS[trapIds[i - 4]] : null);
                     if (icon != null) ctx.drawTexture(icon, ix, iy, 0, 0, 16, 16, 16, 16);
                     if (left[i] > 0) {
                         float ratio = Math.min(1.0f, left[i] / (float) max[i]);

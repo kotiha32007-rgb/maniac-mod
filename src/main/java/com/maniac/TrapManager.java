@@ -91,7 +91,7 @@ public final class TrapManager {
     /** Викликається, коли гравець став маньяком: випадковий вибір за замовчуванням і вікно вибору. */
     public static void onManiacAssigned(ServerPlayerEntity p) {
         srvRef = p.getServer();
-        List<Integer> ids = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
+        List<Integer> ids = new ArrayList<>(List.of(0, 1, 2, 4, 5, 6));
         Collections.shuffle(ids, RANDOM);
         for (int i = 0; i < 3; i++) loadout[i] = ids.get(i);
         Arrays.fill(readyAt, 0L);
@@ -124,7 +124,7 @@ public final class TrapManager {
         }
         int[] v = {a, b, c};
         for (int i = 0; i < 3; i++) {
-            if (TrapType.byId(v[i]) == null) return;
+            if (TrapType.byId(v[i]) == null || v[i] == TrapType.NET.ordinal()) return;
             for (int j = 0; j < i; j++) if (v[j] == v[i]) return; // мають бути різні
         }
         System.arraycopy(v, 0, loadout, 0, 3);
