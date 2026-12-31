@@ -1,0 +1,145 @@
+{
+ "parent": "minecraft:block/block",
+ "textures": {
+  "t": "maniac:block/trap_slag",
+  "particle": "maniac:block/trap_slag"
+ },
+ "elements": [
+  {
+   "from": [
+    2,
+    0,
+    2
+   ],
+   "to": [
+    14,
+    1.5,
+    14
+   ],
+   "faces": {
+    "up": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": "#t"
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": "#t"
+    },
+    "north": {
+     "uv": [
+      0,
+      0,
+      16,
+      2
+     ],
+     "texture": "#t"
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      16,
+      2
+     ],
+     "texture": "#t"
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      16,
+      2
+     ],
+     "texture": "#t"
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      16,
+      2
+     ],
+     "texture": "#t"
+    }
+   }
+  },
+  {
+   "from": [
+    4,
+    1.5,
+    4
+   ],
+   "to": [
+    11,
+    2.5,
+    10
+   ],
+   "faces": {
+    "up": {
+     "uv": [
+      2,
+      2,
+      12,
+      12
+     ],
+     "texture": "#t"
+    },
+    "down": {
+     "uv": [
+      2,
+      2,
+      12,
+      12
+     ],
+     "texture": "#t"
+    },
+    "north": {
+     "uv": [
+      2,
+      2,
+      12,
+      4
+     ],
+     "texture": "#t"
+    },
+    "south": {
+     "uv": [
+      2,
+      2,
+      12,
+      4
+     ],
+     "texture": "#t"
+    },
+    "east": {
+     "uv": [
+      2,
+      2,
+      12,
+      4
+     ],
+     "texture": "#t"
+    },
+    "west": {
+     "uv": [
+      2,
+      2,
+      12,
+      4
+     ],
+     "texture": "#t"
+    }
+   }
+  }
+ ]
+}

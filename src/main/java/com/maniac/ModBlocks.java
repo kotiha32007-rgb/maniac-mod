@@ -32,6 +32,7 @@ public class ModBlocks {
             trap("trap_net", Block.createCuboidShape(0, 0, 0, 16, 2, 16), BlockSoundGroup.WOOL),
             trap("trap_glass", Block.createCuboidShape(2, 0, 2, 14, 2, 14), BlockSoundGroup.GLASS),
             trap("trap_mask", Block.createCuboidShape(4, 0, 1, 12, 3, 15), BlockSoundGroup.STONE),
+            trap("trap_slag", Block.createCuboidShape(1, 0, 1, 15, 2, 15), BlockSoundGroup.STONE),
             trap("trap_rope_line", Block.createCuboidShape(6, 0, 6, 10, 16, 10), BlockSoundGroup.WOOL),    
     };
 

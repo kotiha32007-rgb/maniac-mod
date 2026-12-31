@@ -43,6 +43,13 @@ public final class TrapManager {
     private static final int UNTANGLE_TICKS = 20 * 6;    // розплутати мотузку 6 с
     private static final int CHOOSE_WINDOW_TICKS = 20 * 60; // на вибір пасток 60 с від початку раунду
     private static final int INTERACT_GAP = 8;
+    private static final int SLAG_TICKS = 20 * 10;       // шлак діє 10 с
+    private static final int SLAG_MAX_LEVEL = 5;         // до 5 рівнів повільності
+    private static final class Slag {
+        final long end; double lx, lz, dist; int level;
+        Slag(long end, double x, double z) { this.end = end; this.lx = x; this.lz = z; }
+    }
+    private static final Map<UUID, Slag> slagged = new HashMap<>();
 
     private static final int[] loadout = {-1, -1, -1};
     private static final long[] readyAt = new long[3];
@@ -84,7 +91,7 @@ public final class TrapManager {
     /** Викликається, коли гравець став маньяком: випадковий вибір за замовчуванням і вікно вибору. */
     public static void onManiacAssigned(ServerPlayerEntity p) {
         srvRef = p.getServer();
-        List<Integer> ids = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5));
+        List<Integer> ids = new ArrayList<>(List.of(0, 1, 2, 3, 4, 5, 6));
         Collections.shuffle(ids, RANDOM);
         for (int i = 0; i < 3; i++) loadout[i] = ids.get(i);
         Arrays.fill(readyAt, 0L);
@@ -448,7 +455,7 @@ public final class TrapManager {
         if (col == null || srvRef == null) return;
         for (BlockPos cp : col) {
             for (ServerWorld w : srvRef.getWorlds()) {
-                if (w.getBlockState(cp).isOf(ModBlocks.TRAPS[6])) {
+                if (w.getBlockState(cp).isOf(ModBlocks.TRAPS[7])) {
                     w.setBlockState(cp, Blocks.AIR.getDefaultState());
                 }
             }
@@ -536,7 +543,7 @@ public final class TrapManager {
                     BlockPos cp = tr.blockPos.up(k);
                     BlockState cs = w.getBlockState(cp);
                     if (cs.isAir() || cs.isReplaceable()) {
-                        BlockState ns = ModBlocks.TRAPS[6].getDefaultState();
+                        BlockState ns = ModBlocks.TRAPS[7].getDefaultState();
                         if (k == 3) ns = ns.with(TrapBlock.CLOSED, true);
                         w.setBlockState(cp, ns);
                         col.add(cp);
@@ -570,6 +577,13 @@ public final class TrapManager {
                 v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, NET_TICKS, 3, false, true));
                 w.playSound(null, bp, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 0.8f);
                 v.sendMessage(Text.literal("§7Сітка! Ти сповільнений."), true);
+                break;
+            }
+            case SLAG: {
+                w.playSound(null, bp, SoundEvents.BLOCK_LAVA_EXTINGUISH, SoundCategory.BLOCKS, 1.0f, 0.8f);
+                w.spawnParticles(ParticleTypes.LAVA, v.getX(), v.getY() + 0.1, v.getZ(), 12, 0.3, 0.1, 0.3, 0.0);
+                slagged.put(v.getUuid(), new Slag(t + SLAG_TICKS, v.getX(), v.getZ()));
+                v.sendMessage(Text.literal("§6Розпечений шлак! Кожен крок сповільнює дужче."), true);
                 break;
             }
             default: {
@@ -697,6 +711,28 @@ public final class TrapManager {
                         break;
                     }
                 }
+            }
+        }
+
+        // шлак: кожен крок додає рівень повільності
+        for (UUID id : new ArrayList<>(slagged.keySet())) {
+            Slag sl = slagged.get(id);
+            ServerPlayerEntity v = srv.getPlayerManager().getPlayer(id);
+            if (v == null || t >= sl.end || !ManiacGame.isSurvivor(v)) {
+                slagged.remove(id);
+                if (v != null) v.removeStatusEffect(StatusEffects.SLOWNESS);
+                continue;
+            }
+            double dx = v.getX() - sl.lx, dz = v.getZ() - sl.lz;
+            sl.lx = v.getX(); sl.lz = v.getZ();
+            sl.dist += Math.sqrt(dx * dx + dz * dz);
+            if (sl.dist >= 1.0 && sl.level < SLAG_MAX_LEVEL) {
+                sl.dist = 0;
+                sl.level++;
+                v.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, (int) (sl.end - t), sl.level - 1, false, true));
+                v.sendMessage(Text.literal("§6Шлак: рівень " + sl.level + "/" + SLAG_MAX_LEVEL), true);
+            } else if (sl.dist >= 1.0) {
+                sl.dist = 0;
             }
         }
 

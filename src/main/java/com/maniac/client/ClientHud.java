@@ -49,7 +49,7 @@ public final class ClientHud {
             tex("skill_fist"), tex("skill_eye"), tex("skill_run"), tex("skill_machete")
     };
     private static final Identifier[] TRAP_ICONS = {
-            tex("trap_0"), tex("trap_1"), tex("trap_2"), tex("trap_3"), tex("trap_4"), tex("trap_5")
+            tex("trap_0"), tex("trap_1"), tex("trap_2"), tex("trap_3"), tex("trap_4"), tex("trap_5"), tex("trap_6")
     };
     private static final String[] LABELS = {"ЛКМ", "1", "2", "3", "4", "5", "6"};
 

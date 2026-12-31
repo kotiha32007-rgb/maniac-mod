@@ -51,7 +51,15 @@ public final class ManiacGame {
     private static final int FIST_COOLDOWN_TICKS = GameConstants.FIST_COOLDOWN_TICKS; // перезарядка кулака після влучання
     private static final int EYE_TICKS = 20 * 5;            // скіл 1: підсвічування, 5 с
     private static final int RUN_TICKS = 20 * 8;            // скіл 2: прискорення, 8 с
-    private static final double SPLASH_RADIUS = 4.0;        // скіл 3: радіус сплеш-атаки
+    private static final double SPLASH_RADIUS = 4.0;
+    private static final List<HammerWave> waves = new ArrayList<>();
+
+    /** Хвиля від удару молотом: кільце, що розходиться по землі й раз б'є кожного, кого зачепить. */
+    private record HammerWave(ServerWorld world, double x, double y, double z, long start, UUID owner, Set<UUID> hit) {
+        HammerWave(ServerWorld world, double x, double y, double z, long start, UUID owner) {
+            this(world, x, y, z, start, owner, new HashSet<>());
+        }
+    }        // скіл 3: радіус сплеш-атаки
     private static final double VOICE_RANGE = 24.0;         // голос матері чути на такій відстані
     private static final float STAMINA_MAX = 100f;
     private static final float STAMINA_DRAIN = 0.6f;
@@ -683,6 +691,38 @@ public final class ManiacGame {
         }
     }
 
+    private static void tickHammerWaves(MinecraftServer srv, long t) {
+        Iterator<HammerWave> it = waves.iterator();
+        while (it.hasNext()) {
+            HammerWave w = it.next();
+            double r = (t - w.start()) * 0.7 + 0.5;
+            if (r > SPLASH_RADIUS + 1.0 || w.world() == null) { it.remove(); continue; }
+            ServerPlayerEntity owner = srv.getPlayerManager().getPlayer(w.owner());
+            BlockState ground = w.world().getBlockState(BlockPos.ofFloored(w.x(), w.y() - 0.5, w.z()));
+            if (ground.isAir()) ground = Blocks.DIRT.getDefaultState();
+            int n = Math.max(8, (int) (r * 10));
+            for (int i = 0; i < n; i++) {
+                double a = Math.PI * 2 * i / n;
+                double px = w.x() + Math.cos(a) * r, pz = w.z() + Math.sin(a) * r;
+                w.world().spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(ParticleTypes.BLOCK, ground),
+                        px, w.y() + 0.1, pz, 1, 0.1, 0.05, 0.1, 0.02);
+                if (i % 3 == 0) w.world().spawnParticles(ParticleTypes.POOF, px, w.y() + 0.1, pz, 1, 0.05, 0.0, 0.05, 0.01);
+            }
+            if (owner == null) continue;
+            for (UUID id : new ArrayList<>(alive)) {
+                if (w.hit().contains(id)) continue;
+                ServerPlayerEntity v = srv.getPlayerManager().getPlayer(id);
+                if (v == null || state(id).status != Status.NORMAL || v.getWorld() != w.world()) continue;
+                double dx = v.getX() - w.x(), dz = v.getZ() - w.z();
+                double d = Math.sqrt(dx * dx + dz * dz);
+                if (Math.abs(d - r) <= 1.0 && Math.abs(v.getY() - w.y()) < 2.5) {
+                    w.hit().add(id);
+                    dealHit(owner, v);
+                }
+            }
+        }
+    }
+
     private static void tickGlow(long t) {
         for (BlockPos pos : new ArrayList<>(glowUntil.keySet())) {
             if (t >= glowUntil.get(pos)) unhighlight(pos);
@@ -902,19 +942,11 @@ public final class ManiacGame {
                 world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_RAVAGER_ROAR, SoundCategory.PLAYERS, 0.6f, 1.2f);
                 p.sendMessage(Text.literal("§6Біг!"), true);
             }
-            default -> { // мачете: удар по площі, урон як у звичайного удару
-                world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 0.8f);
-                world.spawnParticles(ParticleTypes.SWEEP_ATTACK, p.getX(), p.getY() + 1.0, p.getZ(), 6, 1.5, 0.3, 1.5, 0.0);
-                int hits = 0;
-                for (UUID id : new ArrayList<>(alive)) {
-                    ServerPlayerEntity v = server.getPlayerManager().getPlayer(id);
-                    if (v == null || state(id).status != Status.NORMAL) continue;
-                    if (v.squaredDistanceTo(p) <= SPLASH_RADIUS * SPLASH_RADIUS) {
-                        dealHit(p, v);
-                        hits++;
-                    }
-                }
-                p.sendMessage(Text.literal(hits > 0 ? "§aУдар мачете! Влучив у " + hits : "§7Мачете нікого не зачепило."), true);
+            default -> { // молот: удар об землю, хвиля розходиться по землі
+                world.playSound(null, p.getBlockPos(), SoundEvents.BLOCK_ANVIL_LAND, SoundCategory.PLAYERS, 1.0f, 0.6f);
+                world.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_IRON_GOLEM_ATTACK, SoundCategory.PLAYERS, 1.0f, 0.6f);
+                waves.add(new HammerWave(world, p.getX(), p.getY(), p.getZ(), t, p.getUuid()));
+                p.sendMessage(Text.literal("§6Удар молотом!"), true);
             }
         }
         skillReadyAt[slot] = t + GameConstants.SKILL_COOLDOWN[slot];
@@ -1184,6 +1216,7 @@ public final class ManiacGame {
         ServerPlayerEntity maniacPlayer = getManiac(srv);
         tickSkillChecks(srv, t);
         tickGlow(t);
+        tickHammerWaves(srv, t);
         sendHud(srv, t);
         TrapManager.tick(srv, t, maniacPlayer);
         JasonBody.tick(srv, maniacPlayer);

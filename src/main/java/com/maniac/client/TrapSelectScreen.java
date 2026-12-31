@@ -14,9 +14,9 @@ import java.util.List;
 
 /** Вікно вибору трьох різних пасток для слотів 4, 5, 6. Esc залишає поточний (випадковий) вибір. */
 public class TrapSelectScreen extends Screen {
-    private static final int PW = 332;
+    private static final int PW = 440;
     private static final int PH = 206;
-    private static final int CW = 100;
+    private static final int CW = 102;
     private static final int CH = 64;
     private static final int GAP = 6;
 
@@ -47,11 +47,11 @@ public class TrapSelectScreen extends Screen {
     }
 
     private int cardX(int i) {
-        return px() + (PW - (3 * CW + 2 * GAP)) / 2 + (i % 3) * (CW + GAP);
+        return px() + (PW - (4 * CW + 3 * GAP)) / 2 + (i % 4) * (CW + GAP);
     }
 
     private int cardY(int i) {
-        return py() + 40 + (i / 3) * (CH + GAP);
+        return py() + 40 + (i / 4) * (CH + GAP);
     }
 
     private int btnX() {
@@ -65,7 +65,7 @@ public class TrapSelectScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (button == 0) {
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 7; i++) {
                 if (mx >= cardX(i) && mx <= cardX(i) + CW && my >= cardY(i) && my <= cardY(i) + CH) {
                     Integer id = i;
                     if (chosen.contains(id)) chosen.remove(id);
@@ -112,7 +112,7 @@ public class TrapSelectScreen extends Screen {
         ctx.fill(px + 8, py + 20, px + PW - 8, py + 21, 0xFF2A4A5A);
         ctx.drawText(textRenderer, "Обери 3 різні пастки. Порядок вибору це слоти 4, 5, 6.", px + 10, py + 26, 0xFFDFF4FA, false);
 
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             TrapType type = TrapType.byId(i);
             int x = cardX(i);
             int y = cardY(i);
